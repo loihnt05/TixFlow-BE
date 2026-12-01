@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Diagnostics;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using StackExchange.Redis;
 using TixFlow.Application.WaitingRoom;
 using TixFlow.Api.Authentication;
@@ -34,12 +35,15 @@ public static class WaitingRoomModule
             .Produces<WaitingRoomProblem>(400, "application/problem+json")
             .Produces<WaitingRoomProblem>(404, "application/problem+json")
             .Produces<WaitingRoomProblem>(409, "application/problem+json")
+            .Produces<WaitingRoomProblem>(403, "application/problem+json")
+            .Produces<WaitingRoomProblem>(429, "application/problem+json")
             .Produces<WaitingRoomProblem>(503, "application/problem+json");
         group.MapGet("/status", StatusAsync)
             .WithSummary("Read the current queue state and admission token")
             .Produces<WaitingRoomResponse<WaitingRoomStatusData>>(200)
             .Produces<WaitingRoomProblem>(400, "application/problem+json")
             .Produces<WaitingRoomProblem>(404, "application/problem+json")
+            .Produces<WaitingRoomProblem>(429, "application/problem+json")
             .Produces<WaitingRoomProblem>(503, "application/problem+json");
         group.MapDelete("/{queueId:guid}", AbandonAsync)
             .WithSummary("Leave the queue")
@@ -57,7 +61,10 @@ public static class WaitingRoomModule
     }
 
     private static async Task<IResult> JoinAsync(JoinRequest request, HttpContext context,
-        TixFlowDbContext db, IServiceProvider services, CancellationToken ct)
+        TixFlowDbContext db, IServiceProvider services, IWaitingRoomAbuseStore abuse,
+        IAdmissionBudgetStore budgets, ITurnstileVerifier verifier,
+        IOptions<WaitingRoomAbuseOptions> abuseOptions, IOptions<TurnstileOptions> turnstile,
+        CancellationToken ct)
     {
         if (request.EventSessionId == Guid.Empty)
             return Problem(400, "EVENT_SESSION_REQUIRED");
@@ -78,6 +85,33 @@ public static class WaitingRoomModule
             return Problem(409, "WAITING_ROOM_CLOSED");
 
         string subject = context.User.FindFirst("sub")!.Value;
+        string ip = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        WaitingRoomAbuseOptions limits = abuseOptions.Value;
+        if (limits.Enabled)
+        {
+            WaitingRoomJoinAccess access = await abuse.CheckJoinAsync(request.EventSessionId, subject, ip,
+                new(limits.SubjectJoinsPerMinute, limits.IpJoinsPerMinute,
+                    limits.DistinctSubjectsBeforeChallenge, limits.StatusReadsPerMinute),
+                turnstile.Value.Enabled, ct);
+            if (access == WaitingRoomJoinAccess.RateLimited)
+            {
+                context.Response.Headers.RetryAfter = "60";
+                await budgets.RecordOutcomeAsync(request.EventSessionId, 429, -1, ct);
+                return Problem(429, "WAITING_ROOM_RATE_LIMITED", true);
+            }
+            if (access == WaitingRoomJoinAccess.ChallengeRequired)
+            {
+                string? token = context.Request.Headers["X-Turnstile-Token"].FirstOrDefault();
+                if (string.IsNullOrWhiteSpace(token)) return ChallengeProblem(turnstile.Value.SiteKey);
+                bool valid;
+                try { valid = await verifier.VerifyAsync(token, ip, ct); }
+                catch (Exception exception) when (exception is HttpRequestException or TimeoutException
+                    or TaskCanceledException)
+                { return Problem(503, "CHALLENGE_UNAVAILABLE", true); }
+                if (!valid) return ChallengeProblem(turnstile.Value.SiteKey);
+                await abuse.MarkChallengePassedAsync(request.EventSessionId, subject, ip, ct);
+            }
+        }
         IWaitingRoomStore store = services.GetRequiredService<IWaitingRoomStore>();
         QueueEntrySnapshot entry = await store.JoinAsync(request.EventSessionId, subject, ct);
         return Results.Ok(new { data = new { mode = "Waiting", entry.QueueId, entry.Status,
@@ -86,9 +120,16 @@ public static class WaitingRoomModule
 
     private static async Task<IResult> StatusAsync(Guid queueId, HttpContext context,
         IWaitingRoomStore store, AdmissionTokens tokens, WaitingRoomSaleStateCache saleState,
-        TixFlowDbContext db, CancellationToken ct)
+        TixFlowDbContext db, IWaitingRoomAbuseStore abuse,
+        IOptions<WaitingRoomAbuseOptions> abuseOptions, CancellationToken ct)
     {
         if (queueId == Guid.Empty) return Problem(400, "QUEUE_ID_REQUIRED");
+        if (abuseOptions.Value.Enabled && !await abuse.CheckStatusAsync(
+                context.User.FindFirst("sub")!.Value, abuseOptions.Value.StatusReadsPerMinute, ct))
+        {
+            context.Response.Headers.RetryAfter = "60";
+            return Problem(429, "WAITING_ROOM_RATE_LIMITED", true);
+        }
         bool measure = context.RequestServices.GetRequiredService<IConfiguration>()
             .GetValue<bool>("WaitingRoom:DiagnosticsEnabled");
         Stopwatch? timer = measure ? Stopwatch.StartNew() : null;
@@ -151,6 +192,15 @@ public static class WaitingRoomModule
     private static IResult Problem(int status, string code, bool retryable = false) =>
         Results.Problem(statusCode: status, title: code, detail: code,
             extensions: new Dictionary<string, object?> { ["code"] = code, ["retryable"] = retryable });
+
+    private static IResult ChallengeProblem(string siteKey) =>
+        Results.Problem(statusCode: 403, title: "WAITING_ROOM_CHALLENGE_REQUIRED",
+            detail: "Complete the verification challenge to join the queue.",
+            extensions: new Dictionary<string, object?>
+            {
+                ["code"] = "WAITING_ROOM_CHALLENGE_REQUIRED", ["retryable"] = false,
+                ["siteKey"] = siteKey
+            });
 
     // The same client keeps a stable interval while the flash crowd's first polls
     // are distributed across two seconds instead of landing at one deadline.

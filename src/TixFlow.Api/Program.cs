@@ -39,6 +39,20 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
 });
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddSingleton<AdmissionTokens>();
+builder.Services.AddHttpClient("Turnstile", client => client.Timeout = TimeSpan.FromSeconds(5));
+builder.Services.AddSingleton<ITurnstileVerifier, TurnstileVerifier>();
+builder.Services.AddOptions<WaitingRoomAbuseOptions>()
+    .Bind(builder.Configuration.GetSection("WaitingRoom:Abuse"))
+    .Validate(value => value.SubjectJoinsPerMinute is >= 1 and <= 10000
+        && value.IpJoinsPerMinute is >= 1 and <= 100000
+        && value.DistinctSubjectsBeforeChallenge is >= 1 and <= 10000
+        && value.StatusReadsPerMinute is >= 1 and <= 10000,
+        "Waiting room abuse limits are out of range.").ValidateOnStart();
+builder.Services.AddOptions<TurnstileOptions>()
+    .Bind(builder.Configuration.GetSection("WaitingRoom:Turnstile"))
+    .Validate(value => !value.Enabled || (!string.IsNullOrWhiteSpace(value.SiteKey)
+        && !string.IsNullOrWhiteSpace(value.Secret)),
+        "Turnstile requires a site key and secret when enabled.").ValidateOnStart();
 builder.Services.AddSingleton<WaitingRoomSaleStateCache>();
 builder.Services.AddHostedService<WaitingRoomController>();
 builder.Services.AddHostedService<MockPaymentSimulator>();

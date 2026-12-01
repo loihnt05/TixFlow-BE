@@ -43,6 +43,8 @@ public static class DependencyInjection
             return ConnectionMultiplexer.Connect(options);
         });
         services.AddSingleton<IWaitingRoomStore, RedisWaitingRoomStore>();
+        services.AddSingleton<IAdmissionBudgetStore, RedisAdmissionBudgetStore>();
+        services.AddSingleton<IWaitingRoomAbuseStore, RedisWaitingRoomAbuseStore>();
         return services;
     }
 }

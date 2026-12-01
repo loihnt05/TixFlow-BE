@@ -41,3 +41,8 @@ groups:
         for: 2m
         labels: {severity: warning}
         annotations: {summary: 'Waiting room controller encountered an error'}
+      - alert: WaitingRoomAdaptiveAdmissionStopped
+        expr: max(tixflow_waiting_room_adaptive_stopped_policies{job="api"}) > 0
+        for: 2m
+        labels: {severity: warning}
+        annotations: {summary: 'At least one adaptive waiting room has stopped admission'}
