@@ -24,7 +24,9 @@ Capacity này là số **admission grant chưa dùng**, tối đa trong cửa s�
 
 Thiết kế trạng thái `Admitted → Active → Completed/Expired/Cancelled` theo từng suất diễn và user. Chốt thời điểm chuyển sang Active khi tạo Hold; gia hạn có giới hạn bằng heartbeat hoặc hoạt động nghiệp vụ; giải phóng đúng một lần khi checkout hoàn tất, hủy Hold, hết TTL hoặc payment hết hạn. Ràng buộc slot với Hold/Order, không tin client heartbeat để giữ slot vô hạn. Dùng Redis Lua để cấp/giải phóng nguyên tử giữa replica và đối soát với dữ liệu PostgreSQL sau restart.
 
-**Tiêu chí nghiệm thu:** test tranh chấp nhiều replica chứng minh `ActiveUsers ≤ Capacity`; test token dùng lặp, mất heartbeat, expiry, hủy, checkout và restart không rò slot hoặc giải phóng slot của phiên khác. Trạng thái: **chưa triển khai**.
+**Đã triển khai trong mã:** grant chuyển sang `Bound` tối đa 60 giây khi gắn Hold intent, sau khi Hold commit chuyển sang `Active` tới đúng hạn Hold. Slot vẫn được tính trong Redis từ lúc grant qua checkout/payment. PostgreSQL lưu `admission_queue_id` trên Hold để controller dựng lại slot trước khi cấp grant sau restart; controller cũng giải phóng slot khi Hold kết thúc. Heartbeat xác nhận quyền sở hữu và deadline, không gia hạn Hold. Kết quả kiểm thử và giới hạn nằm trong [Phase 07](phase-7-waiting-room-active-session.md).
+
+**Tiêu chí nghiệm thu:** test tranh chấp nhiều replica chứng minh `ActiveUsers ≤ Capacity`; test token dùng lặp, mất heartbeat, expiry, hủy, checkout và restart không rò slot hoặc giải phóng slot của phiên khác. Trạng thái: **test tích hợp local đã chạy; browser E2E và tải dài còn mở**.
 
 ## WR Phase 12 — Điều tiết động và chống lạm dụng
 

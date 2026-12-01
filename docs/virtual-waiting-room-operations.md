@@ -2,7 +2,7 @@
 
 ## Trước khi mở một đợt bán
 
-Áp dụng migration `014_waiting_room_policies.sql`, `015_waiting_room_policy_version.sql` và `016_waiting_room_admission_capacity.sql`. Kiểm tra API `/health/ready`, PostgreSQL, Redis có persistence AOF, frontend checkout nhận được `join/status`, và scraper nội bộ đọc `/internal/metrics` khi `Monitoring:Enabled=true`. Policy mặc định là `Disabled`, nên việc deploy code không tự bật hàng chờ.
+Áp dụng migration `014_waiting_room_policies.sql`, `015_waiting_room_policy_version.sql`, `016_waiting_room_admission_capacity.sql` và `017_waiting_room_active_holds.sql`. Kiểm tra API `/health/ready`, PostgreSQL, Redis có persistence AOF, frontend checkout nhận được `join/status`, và scraper nội bộ đọc `/internal/metrics` khi `Monitoring:Enabled=true`. Policy mặc định là `Disabled`, nên việc deploy code không tự bật hàng chờ.
 
 Admin hoặc Organizer sở hữu sự kiện đọc:
 
@@ -29,7 +29,7 @@ Server trả `409 POLICY_VERSION_CONFLICT` khi có người khác sửa trước
 
 | State mới | Ảnh hưởng |
 | --- | --- |
-| `Active` | Controller cấp lượt theo budget Redis chung giữa các replica và giới hạn số grant chưa dùng còn hiệu lực. Hold mới cần admission token. |
+| `Active` | Controller cấp lượt theo budget Redis chung giữa các replica. Capacity đếm grant chưa dùng, intent đang tạo Hold và Hold còn active qua checkout/payment. Hold mới cần admission token. |
 | `Paused` | Không cấp lượt mới; khách đã được cấp lượt vẫn có thể tạo Hold bằng token còn hạn. Dùng khi cần dừng cấp lượt tạm thời. |
 | `Closed` | Chặn join và Hold mới; replay Hold đã commit vẫn hoạt động. Status của entry cũ chuyển `Rejected` khi client poll (cache trạng thái tối đa 100 ms). |
 | `Disabled` | Mở đường mua trực tiếp, không yêu cầu admission token. Entry cũ chuyển `Rejected` khi poll. Chỉ dùng khi đã chủ động quyết định bỏ Gate; lý do được audit. |
@@ -42,6 +42,7 @@ Prometheus scrape API nội bộ mỗi 15 giây. Các metric không gắn nhãn 
 
 - `tixflow_waiting_room_queue_depth`: tổng số entry trong queue Redis của policy chưa Disabled, lấy mẫu khoảng 5 giây/lần trên mỗi API replica. Có thể gồm entry hết hạn chưa được dọn.
 - `tixflow_waiting_room_active_policies`: số policy Active của session đang mở bán trên replica.
+- `tixflow_waiting_room_active_slots`: tổng slot Redis đang chiếm bởi grant, intent hoặc Hold active, lấy mẫu khoảng 5 giây/lần trên mỗi replica.
 - `tixflow_waiting_room_controller_last_success_seconds`: thời điểm vòng controller gần nhất hoàn thành.
 - `tixflow_waiting_room_controller_failures_total`: số vòng controller lỗi; log chỉ ghi loại exception.
 
