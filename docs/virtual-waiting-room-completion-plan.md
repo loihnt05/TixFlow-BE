@@ -32,7 +32,9 @@ Thiết kế trạng thái `Admitted → Active → Completed/Expired/Cancelled`
 
 Dùng p95 Hold, tỷ lệ 429/5xx và tín hiệu pool/DB/worker để tính admission budget theo cửa sổ. Quy định ngưỡng giảm, tăng dần, hysteresis, dữ liệu metric quá cũ và `budget = 0` khi hệ thống suy giảm nghiêm trọng. Lưu quyết định/metric để giải thích từng lần thay đổi. Bổ sung challenge/CAPTCHA phù hợp cho dấu hiệu bot, chính sách nhiều tài khoản và giới hạn tại edge; kiểm tra trực tiếp API không vượt được gate.
 
-**Tiêu chí nghiệm thu:** fault injection làm budget giảm hoặc dừng, phục hồi tăng dần; tải bình thường không dao động; thử replay, account abuse và bypass API. Trạng thái: **chưa triển khai**.
+**Đã triển khai trong mã:** policy bật `adaptiveEnabled` theo suất diễn; Redis dùng cửa sổ tín hiệu Hold và quyết định budget chung giữa replica, có hysteresis, ngừng cấp khi quyết định cũ hoặc Worker/broker suy giảm. PostgreSQL lưu quyết định và signals để Organizer/Admin tra cứu. Redis hạn chế join/status theo subject/IP; challenge Turnstile có xác minh ở server là tùy chọn, mặc định tắt. Chi tiết trong [Phase 08](phase-8-adaptive-admission.md).
+
+**Tiêu chí nghiệm thu:** fault injection làm budget giảm hoặc dừng, phục hồi tăng dần; tải bình thường không dao động; thử replay, account abuse và bypass API. Trạng thái: **157/157 test backend và frontend lint/build local đã qua; browser/provider thật và tải Phase 09 còn mở**.
 
 ## WR Phase 13 — Đo tải, diễn tập sự cố và rollout
 
