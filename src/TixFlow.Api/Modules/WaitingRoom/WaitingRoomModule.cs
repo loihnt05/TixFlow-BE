@@ -3,6 +3,8 @@ using System.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using StackExchange.Redis;
 using TixFlow.Application.WaitingRoom;
+using TixFlow.Api.Authentication;
+using TixFlow.Domain.Booking;
 using TixFlow.Domain.Events;
 using TixFlow.Domain.WaitingRoom;
 using TixFlow.Infrastructure.Persistence;
@@ -44,6 +46,12 @@ public static class WaitingRoomModule
             .Produces(204)
             .Produces<WaitingRoomProblem>(400, "application/problem+json")
             .Produces<WaitingRoomProblem>(404, "application/problem+json")
+            .Produces<WaitingRoomProblem>(503, "application/problem+json");
+        group.MapPost("/active/{holdId:guid}/heartbeat", HeartbeatAsync)
+            .WithSummary("Check an active booking slot without extending its Hold deadline")
+            .Produces(200)
+            .Produces<WaitingRoomProblem>(404, "application/problem+json")
+            .Produces<WaitingRoomProblem>(409, "application/problem+json")
             .Produces<WaitingRoomProblem>(503, "application/problem+json");
         return endpoints;
     }
@@ -117,6 +125,27 @@ public static class WaitingRoomModule
         if (queueId == Guid.Empty) return Problem(400, "QUEUE_ID_REQUIRED");
         bool found = await store.AbandonAsync(queueId, context.User.FindFirst("sub")!.Value, ct);
         return found ? Results.NoContent() : Problem(404, "QUEUE_ENTRY_NOT_FOUND");
+    }
+
+    private static async Task<IResult> HeartbeatAsync(Guid holdId, HttpContext context,
+        TixFlowDbContext db, IWaitingRoomStore store, CancellationToken ct)
+    {
+        if (context.Items[LocalUserMiddleware.UserKey] is not TixFlow.Domain.Identity.User user)
+            throw new InvalidOperationException("The authorized local user is unavailable.");
+        var hold = await db.Holds.AsNoTracking()
+            .Where(item => item.Id == holdId && item.UserId == user.Id)
+            .Select(item => new { item.Id, item.EventSessionId, item.AdmissionQueueId,
+                item.Status, item.ExpiresAtUtc })
+            .SingleOrDefaultAsync(ct);
+        if (hold is null || hold.AdmissionQueueId is null) return Problem(404, "ACTIVE_SLOT_NOT_FOUND");
+        if (hold.Status != HoldStatus.Active || hold.ExpiresAtUtc <= DateTimeOffset.UtcNow)
+            return Problem(409, "ACTIVE_SLOT_EXPIRED");
+        if (!await store.ActivateAsync(hold.AdmissionQueueId.Value, hold.EventSessionId,
+                hold.Id, hold.ExpiresAtUtc, ct))
+            await store.RestoreAsync(hold.AdmissionQueueId.Value, hold.EventSessionId,
+                hold.Id, hold.ExpiresAtUtc, ct);
+        return Results.Ok(new { data = new { holdId = hold.Id, queueId = hold.AdmissionQueueId,
+            status = "Active", expiresAtUtc = hold.ExpiresAtUtc } });
     }
 
     private static IResult Problem(int status, string code, bool retryable = false) =>

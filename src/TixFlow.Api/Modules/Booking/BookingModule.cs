@@ -142,6 +142,7 @@ public static class BookingModule
             string keyHash = Sha256(idempotencyKey);
             string result = await services.GetRequiredService<IWaitingRoomStore>().BindIntentAsync(claim.QueueId,
                 sessionId, claim.GrantId, claim.Subject, keyHash, requestHash, ct);
+            if (result == "OK") context.Items["AdmissionQueueId"] = claim.QueueId;
             return result switch
             {
                 "OK" => null,
@@ -195,6 +196,8 @@ public static class BookingModule
                 idempotencyKey,
                 db,
                 options,
+                context.Items.TryGetValue("AdmissionQueueId", out object? queueValue) && queueValue is Guid queueId
+                    ? queueId : null,
                 cancellationToken);
 
             TixFlow.Api.Contracts.ApiResponse<HoldDto> response = new(await LoadHoldAsync(db, holdId, cancellationToken));
@@ -204,6 +207,25 @@ public static class BookingModule
             await db.SaveChangesAsync(cancellationToken);
             await transaction.ReleaseSavepointAsync("booking_command", cancellationToken);
             await transaction.CommitAsync(cancellationToken);
+
+            if (context.Items.TryGetValue("AdmissionQueueId", out object? activeQueue) && activeQueue is Guid activeQueueId)
+            {
+                var store = context.RequestServices.GetRequiredService<IWaitingRoomStore>();
+                DateTimeOffset expiresAt = response.Data.ExpiresAtUtc;
+                try
+                {
+                    if (!await store.ActivateAsync(activeQueueId, request.EventSessionId, holdId, expiresAt,
+                            cancellationToken))
+                        await store.RestoreAsync(activeQueueId, request.EventSessionId, holdId, expiresAt,
+                            cancellationToken);
+                }
+                catch (Exception exception) when (exception is RedisException or TimeoutException)
+                {
+                    context.RequestServices.GetRequiredService<ILoggerFactory>()
+                        .CreateLogger("TixFlow.WaitingRoom")
+                        .LogWarning("Active admission repair deferred for Hold {HoldId}", holdId);
+                }
+            }
 
             context.Response.Headers.Location = $"/api/v1/holds/{holdId}";
             context.Response.Headers.CacheControl = "no-store";
@@ -235,6 +257,7 @@ public static class BookingModule
         string idempotencyKey,
         TixFlowDbContext db,
         BookingOptions options,
+        Guid? admissionQueueId,
         CancellationToken cancellationToken)
     {
         SessionLockReference? sessionReference = await db.EventSessions
@@ -319,7 +342,8 @@ public static class BookingModule
             holdIdempotencyDigest,
             totalAmount,
             decisionTime,
-            expiresAt);
+            expiresAt,
+            admissionQueueId);
         db.Holds.Add(hold);
 
         foreach (CanonicalHoldItem selection in request.Items.OrderBy(item => item.TicketTypeId))
@@ -633,6 +657,7 @@ public static class BookingModule
                             await DatabaseTimeAsync(db, cancellationToken));
                         await db.SaveChangesAsync(cancellationToken);
                         await transaction.CommitAsync(cancellationToken);
+                        await TryReleaseAdmissionAsync(context, hold, cancellationToken);
                         context.Response.Headers.CacheControl = "no-store";
                         return JsonText(existingBody, StatusCodes.Status200OK);
                     }
@@ -680,6 +705,7 @@ public static class BookingModule
                     await db.SaveChangesAsync(cancellationToken);
                     await transaction.ReleaseSavepointAsync("booking_command", cancellationToken);
                     await transaction.CommitAsync(cancellationToken);
+                    await TryReleaseAdmissionAsync(context, hold, cancellationToken);
                     context.Response.Headers.CacheControl = "no-store";
                     return JsonText(responseBody, StatusCodes.Status200OK);
                 }
@@ -690,6 +716,9 @@ public static class BookingModule
                     await db.SaveChangesAsync(cancellationToken);
                     await transaction.ReleaseSavepointAsync("booking_command", cancellationToken);
                     await transaction.CommitAsync(cancellationToken);
+                    await TryReleaseAdmissionAsync(context,
+                        await db.Holds.AsNoTracking().SingleAsync(item => item.Id == holdId, cancellationToken),
+                        cancellationToken);
                     return ProblemText(body, problem.Status);
                 }
                 catch (BookingProblemException problem)
@@ -753,6 +782,22 @@ public static class BookingModule
                 SET status = 'Released', updated_at_utc = {decisionTime}
                 WHERE hold_item_id = ANY ({itemIds}) AND status = 'Held'
                 """, cancellationToken);
+        }
+    }
+
+    private static async Task TryReleaseAdmissionAsync(HttpContext context, Hold hold, CancellationToken ct)
+    {
+        if (hold.AdmissionQueueId is not Guid queueId) return;
+        try
+        {
+            await context.RequestServices.GetRequiredService<IWaitingRoomStore>()
+                .ReleaseAsync(queueId, hold.EventSessionId, hold.Id, ct);
+        }
+        catch (Exception exception) when (exception is RedisException or TimeoutException)
+        {
+            context.RequestServices.GetRequiredService<ILoggerFactory>()
+                .CreateLogger("TixFlow.WaitingRoom")
+                .LogWarning("Active admission release deferred for Hold {HoldId}", hold.Id);
         }
     }
 
