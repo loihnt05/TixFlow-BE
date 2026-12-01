@@ -128,7 +128,14 @@ public sealed class RedisWaitingRoomStore(IConnectionMultiplexer connection) : I
         local nowParts = redis.call('TIME')
         local now = nowParts[1] * 1000 + math.floor(nowParts[2] / 1000)
         local budgetKey = 'wr:budget:' .. ARGV[3] .. ':' .. nowParts[1]
-        if tonumber(redis.call('GET', budgetKey) or '0') >= tonumber(ARGV[5]) then return 'BUDGET' end
+        local rate = tonumber(ARGV[5])
+        if ARGV[8] == '1' then
+            local adaptiveKey = 'wr:adaptive:' .. ARGV[3]
+            local decidedAt = tonumber(redis.call('HGET', adaptiveKey, 'updatedAt') or '0')
+            if decidedAt == 0 or now - decidedAt > 15000 then return 'BUDGET' end
+            rate = tonumber(redis.call('HGET', adaptiveKey, 'budget') or '0')
+        end
+        if rate == 0 or tonumber(redis.call('GET', budgetKey) or '0') >= rate then return 'BUDGET' end
         local activeKey = 'wr:active:' .. ARGV[3]
         redis.call('ZREMRANGEBYSCORE', activeKey, '-inf', now)
         if redis.call('ZCARD', activeKey) >= tonumber(ARGV[6]) then return 'CAPACITY' end
@@ -272,7 +279,8 @@ public sealed class RedisWaitingRoomStore(IConnectionMultiplexer connection) : I
     }
 
     public async Task<QueueEntrySnapshot?> GrantNextAsync(Guid eventSessionId, int maxGrantsPerSecond,
-        CancellationToken cancellationToken, int maxConcurrentAdmissions = 500)
+        CancellationToken cancellationToken, int maxConcurrentAdmissions = 500,
+        bool adaptiveEnabled = false)
     {
         if (maxConcurrentAdmissions is < 1 or > 100000)
             throw new ArgumentOutOfRangeException(nameof(maxConcurrentAdmissions));
@@ -282,7 +290,8 @@ public sealed class RedisWaitingRoomStore(IConnectionMultiplexer connection) : I
         {
             RedisResult result = await connection.GetDatabase().ScriptEvaluateAsync(GrantScript,
                 [QueueKey(sale)], [grantId, GrantMilliseconds, sale, EntryRetentionSeconds,
-                    maxGrantsPerSecond, maxConcurrentAdmissions, SaleRetentionSeconds]).WaitAsync(cancellationToken);
+                    maxGrantsPerSecond, maxConcurrentAdmissions, SaleRetentionSeconds,
+                    adaptiveEnabled ? 1 : 0]).WaitAsync(cancellationToken);
             if (result.ToString() != "RETRY")
                 return result.ToString() is "BUDGET" or "CAPACITY" ? null : Parse(result);
         }

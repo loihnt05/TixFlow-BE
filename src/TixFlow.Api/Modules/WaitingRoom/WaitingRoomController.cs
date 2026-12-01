@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using System.Diagnostics;
 using StackExchange.Redis;
 using Prometheus;
 using TixFlow.Application.WaitingRoom;
@@ -19,6 +20,10 @@ public sealed class WaitingRoomController(IServiceScopeFactory scopes, ILogger<W
         "Number of active, on-sale waiting room policies on this API replica.");
     private static readonly Gauge ActiveSlots = Metrics.CreateGauge("tixflow_waiting_room_active_slots",
         "Number of admitted, bound, or active booking slots in Redis on this API replica.");
+    private static readonly Gauge EffectiveBudget = Metrics.CreateGauge("tixflow_waiting_room_effective_grants_per_second",
+        "Sum of current effective grant budgets across active waiting rooms on this API replica.");
+    private static readonly Gauge StoppedPolicies = Metrics.CreateGauge("tixflow_waiting_room_adaptive_stopped_policies",
+        "Number of adaptive waiting rooms with a zero or stale admission budget on this API replica.");
     private static readonly Gauge LastSuccess = Metrics.CreateGauge("tixflow_waiting_room_controller_last_success_seconds",
         "Unix time of the last successful waiting room controller loop.");
     private static readonly Counter Failures = Metrics.CreateCounter("tixflow_waiting_room_controller_failures_total",
@@ -36,7 +41,7 @@ public sealed class WaitingRoomController(IServiceScopeFactory scopes, ILogger<W
                 var policies = await db.WaitingRoomPolicies.AsNoTracking()
                     .Where(policy => policy.State != WaitingRoomPolicyState.Disabled)
                     .Select(policy => new { policy.EventSessionId, policy.MaxGrantsPerSecond,
-                        policy.MaxConcurrentAdmissions, policy.State,
+                        policy.MaxConcurrentAdmissions, policy.AdaptiveEnabled, policy.State,
                         SaleOpen = db.EventSessions.Any(session => session.Id == policy.EventSessionId
                             && session.Status == SessionStatus.OnSale && session.Event.Status == EventStatus.Published) })
                     .ToListAsync(stoppingToken);
@@ -46,6 +51,7 @@ public sealed class WaitingRoomController(IServiceScopeFactory scopes, ILogger<W
                 if (policies.Count > 0)
                 {
                     var store = scope.ServiceProvider.GetRequiredService<IWaitingRoomStore>();
+                    var budgets = scope.ServiceProvider.GetRequiredService<IAdmissionBudgetStore>();
                     foreach (var policy in policies)
                     {
                         // PostgreSQL is the durable record of a Hold. Rebuild missing Redis
@@ -77,11 +83,42 @@ public sealed class WaitingRoomController(IServiceScopeFactory scopes, ILogger<W
                             }
                         }
                     }
+                    WorkerHealth? worker = null;
+                    double dbProbeMs = 0;
+                    if (sample == 0 && active.Any(policy => policy.AdaptiveEnabled))
+                    {
+                        var timer = Stopwatch.StartNew();
+                        worker = await AdmissionWorkerProbe.ReadAsync(db, stoppingToken);
+                        dbProbeMs = timer.Elapsed.TotalMilliseconds;
+                    }
                     foreach (var policy in active)
+                    {
+                        if (sample == 0 && policy.AdaptiveEnabled)
+                        {
+                            AdmissionTrafficWindow traffic = await budgets.ReadWindowAsync(
+                                policy.EventSessionId, stoppingToken);
+                            var signals = new AdmissionSignals(traffic, dbProbeMs,
+                                worker!.AgeSeconds, worker.BrokerAvailable, worker.OldestPendingSeconds);
+                            AdmissionAssessment assessment = AdmissionBudgetRules.Assess(signals);
+                            AdmissionBudgetDecision decision = await budgets.DecideAsync(policy.EventSessionId,
+                                policy.MaxGrantsPerSecond, assessment, signals, stoppingToken);
+                            if (decision.Changed)
+                                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                                    INSERT INTO waiting_room_admission_decisions
+                                        (event_session_id, decided_at_utc, configured_rate, effective_rate,
+                                         classification, reason, signals_json)
+                                    VALUES ({policy.EventSessionId},
+                                        {DateTimeOffset.FromUnixTimeMilliseconds(decision.UpdatedAtUnixMs)},
+                                        {decision.ConfiguredRate}, {decision.EffectiveRate},
+                                        {decision.Health.ToString()}, {decision.Reason},
+                                        CAST({decision.SignalsJson} AS jsonb))
+                                    """, stoppingToken);
+                        }
                         for (int index = 0; index < 200; index++)
                             if (await store.GrantNextAsync(policy.EventSessionId, policy.MaxGrantsPerSecond,
-                                    stoppingToken, policy.MaxConcurrentAdmissions) is null)
+                                    stoppingToken, policy.MaxConcurrentAdmissions, policy.AdaptiveEnabled) is null)
                                 break;
+                    }
                 }
                 if (++sample >= 20)
                 {
@@ -89,13 +126,28 @@ public sealed class WaitingRoomController(IServiceScopeFactory scopes, ILogger<W
                     var redis = scope.ServiceProvider.GetRequiredService<IConnectionMultiplexer>();
                     long depth = 0;
                     long slots = 0;
+                    long effective = 0;
+                    int stopped = 0;
+                    var budgets = scope.ServiceProvider.GetRequiredService<IAdmissionBudgetStore>();
                     foreach (var policy in policies)
                     {
                         depth += await redis.GetDatabase().SortedSetLengthAsync($"wr:queue:{policy.EventSessionId:D}");
                         slots += await redis.GetDatabase().SortedSetLengthAsync($"wr:active:{policy.EventSessionId:D}");
+                        if (policy.State != WaitingRoomPolicyState.Active || !policy.SaleOpen) continue;
+                        if (!policy.AdaptiveEnabled) { effective += policy.MaxGrantsPerSecond; continue; }
+                        AdmissionBudgetDecision? current = await budgets.CurrentAsync(policy.EventSessionId, stoppingToken);
+                        if (current is null || DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - current.UpdatedAtUnixMs > 15000)
+                            stopped++;
+                        else
+                        {
+                            effective += current.EffectiveRate;
+                            if (current.EffectiveRate == 0) stopped++;
+                        }
                     }
                     QueueDepth.Set(depth);
                     ActiveSlots.Set(slots);
+                    EffectiveBudget.Set(effective);
+                    StoppedPolicies.Set(stopped);
                 }
                 LastSuccess.Set(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
             }

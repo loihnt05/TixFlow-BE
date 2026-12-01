@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -36,7 +37,7 @@ public static class BookingModule
             }));
 
         RouteGroupBuilder holds = endpoints.MapGroup("/holds").WithTags("Booking");
-        holds.MapPost("/", CreateHoldAsync).RequireAuthorization("Customer")
+        holds.MapPost("/", CreateHoldMeasuredAsync).RequireAuthorization("Customer")
             .Produces(201)
             .Produces<WaitingRoomProblem>(409, "application/problem+json")
             .Produces<WaitingRoomProblem>(503, "application/problem+json");
@@ -48,6 +49,41 @@ public static class BookingModule
             .RequireAuthorization("CustomerOrAdmin");
 
         return endpoints;
+    }
+
+    private static async Task<IResult> CreateHoldMeasuredAsync(
+        CreateHoldRequest request,
+        HttpContext context,
+        TixFlowDbContext db,
+        AdmissionTokens admissionTokens,
+        IServiceProvider services,
+        IOptions<BookingOptions> options,
+        IAdmissionBudgetStore budgets,
+        CancellationToken cancellationToken)
+    {
+        var timer = Stopwatch.StartNew();
+        int status = 500;
+        try
+        {
+            IResult result = await CreateHoldAsync(request, context, db, admissionTokens,
+                services, options, cancellationToken);
+            status = (result as IStatusCodeHttpResult)?.StatusCode ?? 200;
+            return result;
+        }
+        finally
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(200));
+            try
+            {
+                await budgets.RecordOutcomeAsync(request.EventSessionId, status,
+                    (long)timer.Elapsed.TotalMilliseconds, timeout.Token);
+            }
+            catch (Exception exception) when (exception is RedisException or TimeoutException or OperationCanceledException)
+            {
+                services.GetRequiredService<ILoggerFactory>().CreateLogger("TixFlow.WaitingRoom")
+                    .LogWarning("Admission telemetry unavailable for session {SessionId}", request.EventSessionId);
+            }
+        }
     }
 
     private static async Task<IResult> CreateHoldAsync(

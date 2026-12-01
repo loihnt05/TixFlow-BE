@@ -19,7 +19,8 @@ public interface IWaitingRoomStore
 
     // Redis atomically enforces both the per-second budget and concurrent admission leases.
     Task<QueueEntrySnapshot?> GrantNextAsync(Guid eventSessionId, int maxGrantsPerSecond,
-        CancellationToken cancellationToken, int maxConcurrentAdmissions = 500);
+        CancellationToken cancellationToken, int maxConcurrentAdmissions = 500,
+        bool adaptiveEnabled = false);
     Task<string> BindIntentAsync(Guid queueId, Guid eventSessionId, Guid grantId, string subject,
         string idempotencyKeyHash, string requestHash, CancellationToken cancellationToken);
     Task<bool> ActivateAsync(Guid queueId, Guid eventSessionId, Guid holdId,
