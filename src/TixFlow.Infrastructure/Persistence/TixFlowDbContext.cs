@@ -284,6 +284,8 @@ public sealed class TixFlowDbContext(DbContextOptions<TixFlowDbContext> options)
             entity.Property(item => item.TotalAmount).HasPrecision(14, 2);
             entity.Property(item => item.Version).IsConcurrencyToken();
             entity.HasIndex(item => new { item.UserId, item.IdempotencyKey }).IsUnique();
+            entity.HasIndex(item => item.AdmissionQueueId).IsUnique()
+                .HasDatabaseName("ux_holds_admission_queue_id");
             entity.HasIndex(item => new { item.Status, item.ExpiresAtUtc });
             entity.HasOne(item => item.User)
                 .WithMany()
