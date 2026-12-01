@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Data;
+using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using StackExchange.Redis;
 using TixFlow.Api.Authentication;
@@ -25,6 +27,9 @@ public static class WaitingRoomManagementModule
             .WithSummary("Change a waiting room policy with version check and audit")
             .Produces<WaitingRoomPolicyResponse>(200)
             .Produces(400).Produces(404).Produces(409).Produces(503);
+        group.MapGet("/decisions", DecisionsAsync)
+            .WithSummary("Read recent adaptive admission decisions and their signals")
+            .Produces(200).Produces(404);
         return endpoints;
     }
 
@@ -76,21 +81,23 @@ public static class WaitingRoomManagementModule
                 WaitingRoomPolicyState oldState = policy?.State ?? WaitingRoomPolicyState.Disabled;
                 int oldRate = policy?.MaxGrantsPerSecond ?? 5;
                 int oldCapacity = policy?.MaxConcurrentAdmissions ?? 500;
+                bool oldAdaptive = policy?.AdaptiveEnabled ?? false;
                 int newCapacity = request.MaxConcurrentAdmissions ?? oldCapacity;
                 if (policy is null)
                 {
                     policy = new WaitingRoomPolicy(sessionId, request.MaxGrantsPerSecond,
-                        newCapacity);
+                        newCapacity, request.AdaptiveEnabled ?? false);
                     db.WaitingRoomPolicies.Add(policy);
                 }
-                policy.Change(request.State, request.MaxGrantsPerSecond, newCapacity);
+                policy.Change(request.State, request.MaxGrantsPerSecond, newCapacity,
+                    request.AdaptiveEnabled);
                 User actor = (User)context.Items[LocalUserMiddleware.UserKey]!;
                 db.AuditLogs.Add(new AuditLog(actor.Id, "WaitingRoomPolicyChanged", "WaitingRoomPolicy",
                     sessionId.ToString("D"), JsonSerializer.Serialize(new
                     {
-                        oldState = oldState.ToString(), oldRate, oldCapacity,
+                        oldState = oldState.ToString(), oldRate, oldCapacity, oldAdaptive,
                         newState = request.State.ToString(), newRate = request.MaxGrantsPerSecond,
-                        newCapacity, version = policy.Version,
+                        newCapacity, newAdaptive = policy.AdaptiveEnabled, version = policy.Version,
                         reason = request.Reason.Trim(), queueDepth
                     }), context.Connection.RemoteIpAddress?.ToString()));
                 await db.SaveChangesAsync(ct);
@@ -118,6 +125,48 @@ public static class WaitingRoomManagementModule
             && (actor.Role == UserRole.Admin || item.Event.Organizer.OwnerUserId == actor.Id), ct);
     }
 
+    private static async Task<IResult> DecisionsAsync(Guid sessionId, int? limit, HttpContext context,
+        TixFlowDbContext db, CancellationToken ct)
+    {
+        if (!await CanManageAsync(sessionId, context, db, ct)) return Problem(404, "SESSION_NOT_FOUND");
+        DbConnection connection = db.Database.GetDbConnection();
+        bool openedHere = connection.State != ConnectionState.Open;
+        if (openedHere) await connection.OpenAsync(ct);
+        try
+        {
+            await using DbCommand command = connection.CreateCommand();
+            command.CommandText = """
+                SELECT decided_at_utc, configured_rate, effective_rate, classification, reason,
+                       signals_json::text
+                FROM waiting_room_admission_decisions
+                WHERE event_session_id = @session
+                ORDER BY decided_at_utc DESC, id DESC LIMIT @limit
+                """;
+            var sessionParameter = command.CreateParameter();
+            sessionParameter.ParameterName = "session";
+            sessionParameter.Value = sessionId;
+            command.Parameters.Add(sessionParameter);
+            var limitParameter = command.CreateParameter();
+            limitParameter.ParameterName = "limit";
+            limitParameter.Value = Math.Clamp(limit ?? 20, 1, 100);
+            command.Parameters.Add(limitParameter);
+            var decisions = new List<AdmissionDecisionData>();
+            await using DbDataReader reader = await command.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct))
+            {
+                using JsonDocument signals = JsonDocument.Parse(reader.GetString(5));
+                decisions.Add(new(reader.GetFieldValue<DateTimeOffset>(0), reader.GetInt32(1),
+                    reader.GetInt32(2), reader.GetString(3), reader.GetString(4),
+                    signals.RootElement.Clone()));
+            }
+            return Results.Ok(new { data = decisions });
+        }
+        finally
+        {
+            if (openedHere) await connection.CloseAsync();
+        }
+    }
+
     private static async Task<long?> TryQueueDepthAsync(IConnectionMultiplexer redis, Guid sessionId)
     {
         try { return await redis.GetDatabase().SortedSetLengthAsync($"wr:queue:{sessionId:D}"); }
@@ -127,14 +176,18 @@ public static class WaitingRoomManagementModule
     private static WaitingRoomPolicyResponse ToResponse(Guid sessionId, WaitingRoomPolicy? policy, long? queueDepth) =>
         new(new WaitingRoomPolicyData(sessionId, policy?.State ?? WaitingRoomPolicyState.Disabled,
             policy?.MaxGrantsPerSecond ?? 5, policy?.Version ?? 0, queueDepth,
-            policy?.MaxConcurrentAdmissions ?? 500));
+            policy?.MaxConcurrentAdmissions ?? 500, policy?.AdaptiveEnabled ?? false));
 
     private static IResult Problem(int status, string code) => Results.Problem(statusCode: status,
         title: code, detail: code, extensions: new Dictionary<string, object?> { ["code"] = code });
 }
 
 public sealed record WaitingRoomPolicyChange(WaitingRoomPolicyState State, int MaxGrantsPerSecond,
-    int ExpectedVersion, string Reason, int? MaxConcurrentAdmissions = null);
+    int ExpectedVersion, string Reason, int? MaxConcurrentAdmissions = null,
+    bool? AdaptiveEnabled = null);
 public sealed record WaitingRoomPolicyResponse(WaitingRoomPolicyData Data);
 public sealed record WaitingRoomPolicyData(Guid EventSessionId, WaitingRoomPolicyState State,
-    int MaxGrantsPerSecond, int Version, long? QueueDepth, int MaxConcurrentAdmissions);
+    int MaxGrantsPerSecond, int Version, long? QueueDepth, int MaxConcurrentAdmissions,
+    bool AdaptiveEnabled);
+public sealed record AdmissionDecisionData(DateTimeOffset DecidedAtUtc, int ConfiguredRate,
+    int EffectiveRate, string Classification, string Reason, JsonElement Signals);
