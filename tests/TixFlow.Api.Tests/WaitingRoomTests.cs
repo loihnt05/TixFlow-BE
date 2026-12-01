@@ -70,7 +70,7 @@ public sealed class WaitingRoomTests(AuthApiFactory factory)
     }
 
     [Fact]
-    public async Task ConcurrentAdmissionCapacityReleasesOnConsumeAndAbandon()
+    public async Task ConcurrentAdmissionCapacityRetainsBoundHoldUntilCompletionOrAbandon()
     {
         IWaitingRoomStore store = factory.Services.GetRequiredService<IWaitingRoomStore>();
         Guid sale = Guid.NewGuid();
@@ -91,6 +91,14 @@ public sealed class WaitingRoomTests(AuthApiFactory factory)
             "capacity-0", "key", "payload", CancellationToken.None));
         Assert.Equal("OK", await store.BindIntentAsync(first.QueueId, sale, first.GrantId.Value,
             "capacity-0", "key", "payload", CancellationToken.None));
+        Guid holdId = Guid.NewGuid();
+        Assert.True(await store.ActivateAsync(first.QueueId, sale, holdId,
+            DateTimeOffset.UtcNow.AddMinutes(10), CancellationToken.None));
+        Assert.Null(await store.GrantNextAsync(sale, 1000, CancellationToken.None, 2));
+        await store.ReleaseAsync(first.QueueId, sale, Guid.NewGuid(), CancellationToken.None);
+        Assert.Null(await store.GrantNextAsync(sale, 1000, CancellationToken.None, 2));
+        await store.ReleaseAsync(first.QueueId, sale, holdId, CancellationToken.None);
+        await store.ReleaseAsync(first.QueueId, sale, holdId, CancellationToken.None);
         QueueEntrySnapshot? third = await store.GrantNextAsync(sale, 1000, CancellationToken.None, 2);
         Assert.Equal(3, third?.Sequence);
 
