@@ -11,6 +11,7 @@ public sealed class RedisWaitingRoomStore(IConnectionMultiplexer connection) : I
 {
     private const int IdleMilliseconds = 5 * 60 * 1000;
     private const int GrantMilliseconds = 2 * 60 * 1000;
+    private const int IntentMilliseconds = 60 * 1000;
     private const int EntryRetentionSeconds = 24 * 60 * 60;
     private const int SaleRetentionSeconds = 7 * 24 * 60 * 60;
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
@@ -23,7 +24,7 @@ public sealed class RedisWaitingRoomStore(IConnectionMultiplexer connection) : I
             local oldKey = 'wr:entry:' .. existing
             local oldStatus = redis.call('HGET', oldKey, 'status')
             local oldExpiry = tonumber(redis.call('HGET', oldKey, 'expiresAt') or '0')
-            if (oldStatus == 'Waiting' or oldStatus == 'Admitted') and oldExpiry > now then
+            if (oldStatus == 'Waiting' or oldStatus == 'Admitted' or oldStatus == 'Bound' or oldStatus == 'Active') and oldExpiry > now then
                 if oldStatus == 'Waiting' then
                     redis.call('HSET', oldKey, 'expiresAt', now + ARGV[4])
                     redis.call('PEXPIRE', KEYS[1], ARGV[4])
@@ -42,7 +43,7 @@ public sealed class RedisWaitingRoomStore(IConnectionMultiplexer connection) : I
             redis.call('ZREM', KEYS[3], existing)
             redis.call('ZREM', 'wr:active:' .. ARGV[1], existing)
             redis.call('DEL', KEYS[1])
-            if oldStatus == 'Waiting' or oldStatus == 'Admitted' then
+            if oldStatus == 'Waiting' or oldStatus == 'Admitted' or oldStatus == 'Bound' or oldStatus == 'Active' then
                 redis.call('HSET', oldKey, 'status', 'Expired')
             end
         end
@@ -71,7 +72,7 @@ public sealed class RedisWaitingRoomStore(IConnectionMultiplexer connection) : I
         local nowParts = redis.call('TIME')
         local now = nowParts[1] * 1000 + math.floor(nowParts[2] / 1000)
         local queueKey = 'wr:queue:' .. sale
-        if (status == 'Waiting' or status == 'Admitted') and expiry <= now then
+        if (status == 'Waiting' or status == 'Admitted' or status == 'Bound' or status == 'Active') and expiry <= now then
             status = 'Expired'
             redis.call('HSET', entryKey, 'status', status)
             redis.call('ZREM', queueKey, id)
@@ -169,25 +170,74 @@ public sealed class RedisWaitingRoomStore(IConnectionMultiplexer connection) : I
             or redis.call('HGET', entry, 'eventSessionId') ~= ARGV[2]
             or redis.call('HGET', entry, 'grantId') ~= ARGV[3] then return 'INVALID' end
         local status = redis.call('HGET', entry, 'status')
-        if status == 'Consumed' then
+        local nowParts = redis.call('TIME')
+        local now = nowParts[1] * 1000 + math.floor(nowParts[2] / 1000)
+        if status == 'Bound' or status == 'Active' then
+            if tonumber(redis.call('HGET', entry, 'expiresAt') or '0') <= now then return 'EXPIRED' end
             if redis.call('HGET', entry, 'intentKeyHash') == ARGV[4]
                 and redis.call('HGET', entry, 'requestHash') == ARGV[5] then return 'OK' end
             return 'CONFLICT'
         end
         if status ~= 'Admitted' then return 'INVALID' end
-        local nowParts = redis.call('TIME')
-        local now = nowParts[1] * 1000 + math.floor(nowParts[2] / 1000)
         if tonumber(redis.call('HGET', entry, 'expiresAt') or '0') <= now then
             redis.call('HSET', entry, 'status', 'Expired')
             redis.call('ZREM', 'wr:active:' .. ARGV[2], ARGV[7])
             return 'EXPIRED'
         end
-        redis.call('HSET', entry, 'status', 'Consumed', 'intentKeyHash', ARGV[4], 'requestHash', ARGV[5])
-        redis.call('ZREM', 'wr:active:' .. ARGV[2], ARGV[7])
+        redis.call('HSET', entry, 'status', 'Bound', 'intentKeyHash', ARGV[4],
+            'requestHash', ARGV[5], 'expiresAt', now + ARGV[8])
+        redis.call('ZADD', 'wr:active:' .. ARGV[2], now + tonumber(ARGV[8]), ARGV[7])
         redis.call('EXPIRE', entry, ARGV[6])
         local subjectKey = redis.call('HGET', entry, 'subjectKey')
-        if subjectKey and redis.call('GET', subjectKey) == ARGV[7] then redis.call('DEL', subjectKey) end
+        if subjectKey then redis.call('SET', subjectKey, ARGV[7], 'PX', ARGV[8]) end
         return 'OK'
+        """;
+
+    private const string ActivateScript = """
+        local nowParts = redis.call('TIME')
+        local now = nowParts[1] * 1000 + math.floor(nowParts[2] / 1000)
+        local expiry = tonumber(ARGV[3])
+        if expiry <= now then return 0 end
+        local status = redis.call('HGET', KEYS[1], 'status')
+        if status ~= 'Bound' and status ~= 'Active' then return 0 end
+        if redis.call('HGET', KEYS[1], 'eventSessionId') ~= ARGV[1] then return 0 end
+        local existing = redis.call('HGET', KEYS[1], 'holdId')
+        if existing and existing ~= ARGV[2] then return 0 end
+        if status == 'Bound' and tonumber(redis.call('HGET', KEYS[1], 'expiresAt') or '0') <= now then return 0 end
+        redis.call('HSET', KEYS[1], 'status', 'Active', 'holdId', ARGV[2], 'expiresAt', expiry)
+        redis.call('ZADD', KEYS[2], expiry, ARGV[4])
+        redis.call('EXPIRE', KEYS[1], ARGV[5])
+        redis.call('EXPIRE', KEYS[2], ARGV[6])
+        return 1
+        """;
+
+    private const string ReleaseScript = """
+        if redis.call('HGET', KEYS[1], 'eventSessionId') ~= ARGV[1]
+            or redis.call('HGET', KEYS[1], 'holdId') ~= ARGV[2] then return 0 end
+        if redis.call('HGET', KEYS[1], 'status') == 'Active' then
+            redis.call('HSET', KEYS[1], 'status', 'Completed')
+            redis.call('ZREM', KEYS[2], ARGV[3])
+            local subjectKey = redis.call('HGET', KEYS[1], 'subjectKey')
+            if subjectKey and redis.call('GET', subjectKey) == ARGV[3] then redis.call('DEL', subjectKey) end
+        end
+        return 1
+        """;
+
+    private const string RestoreScript = """
+        local nowParts = redis.call('TIME')
+        local now = nowParts[1] * 1000 + math.floor(nowParts[2] / 1000)
+        local expiry = tonumber(ARGV[3])
+        if expiry <= now then return 0 end
+        local existing = redis.call('HGET', KEYS[1], 'holdId')
+        if existing and existing ~= ARGV[2] then return 0 end
+        local status = redis.call('HGET', KEYS[1], 'status')
+        if status and status ~= 'Bound' and status ~= 'Active' and status ~= 'Expired' then return 0 end
+        redis.call('HSET', KEYS[1], 'queueId', ARGV[4], 'eventSessionId', ARGV[1],
+            'status', 'Active', 'holdId', ARGV[2], 'expiresAt', expiry)
+        redis.call('ZADD', KEYS[2], expiry, ARGV[4])
+        redis.call('EXPIRE', KEYS[1], ARGV[5])
+        redis.call('EXPIRE', KEYS[2], ARGV[6])
+        return 1
         """;
 
     public async Task<QueueEntrySnapshot> JoinAsync(Guid eventSessionId, string subject, CancellationToken cancellationToken)
@@ -244,8 +294,56 @@ public sealed class RedisWaitingRoomStore(IConnectionMultiplexer connection) : I
         RedisResult result = await connection.GetDatabase().ScriptEvaluateAsync(BindIntentScript,
             [EntryKey(queueId.ToString("D"))],
             [subject, eventSessionId.ToString("D"), grantId.ToString("D"), idempotencyKeyHash,
-                requestHash, EntryRetentionSeconds, queueId.ToString("D")]).WaitAsync(cancellationToken);
+                requestHash, EntryRetentionSeconds, queueId.ToString("D"), IntentMilliseconds]).WaitAsync(cancellationToken);
         return result.ToString()!;
+    }
+
+    public async Task<bool> ActivateAsync(Guid queueId, Guid eventSessionId, Guid holdId,
+        DateTimeOffset expiresAtUtc, CancellationToken cancellationToken)
+    {
+        string sale = eventSessionId.ToString("D");
+        RedisResult result = await connection.GetDatabase().ScriptEvaluateAsync(ActivateScript,
+            [EntryKey(queueId.ToString("D")), ActiveKey(sale)],
+            [sale, holdId.ToString("D"), expiresAtUtc.ToUnixTimeMilliseconds(), queueId.ToString("D"),
+                EntryRetentionSeconds, SaleRetentionSeconds]).WaitAsync(cancellationToken);
+        return (long)result == 1;
+    }
+
+    public async Task ReleaseAsync(Guid queueId, Guid eventSessionId, Guid holdId, CancellationToken cancellationToken)
+    {
+        string sale = eventSessionId.ToString("D");
+        await connection.GetDatabase().ScriptEvaluateAsync(ReleaseScript,
+            [EntryKey(queueId.ToString("D")), ActiveKey(sale)],
+            [sale, holdId.ToString("D"), queueId.ToString("D")]).WaitAsync(cancellationToken);
+    }
+
+    public async Task RestoreAsync(Guid queueId, Guid eventSessionId, Guid holdId,
+        DateTimeOffset expiresAtUtc, CancellationToken cancellationToken)
+    {
+        string sale = eventSessionId.ToString("D");
+        await connection.GetDatabase().ScriptEvaluateAsync(RestoreScript,
+            [EntryKey(queueId.ToString("D")), ActiveKey(sale)],
+            [sale, holdId.ToString("D"), expiresAtUtc.ToUnixTimeMilliseconds(), queueId.ToString("D"),
+                EntryRetentionSeconds, SaleRetentionSeconds]).WaitAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<WaitingRoomLease>> ListLeasesAsync(Guid eventSessionId,
+        CancellationToken cancellationToken)
+    {
+        string sale = eventSessionId.ToString("D");
+        IDatabase db = connection.GetDatabase();
+        SortedSetEntry[] entries = await db.SortedSetRangeByRankWithScoresAsync(ActiveKey(sale), 0, -1)
+            .WaitAsync(cancellationToken);
+        var leases = new List<WaitingRoomLease>(entries.Length);
+        foreach (SortedSetEntry entry in entries)
+        {
+            if (!Guid.TryParse(entry.Element.ToString(), out Guid queueId)) continue;
+            RedisValue[] fields = await db.HashGetAsync(EntryKey(queueId.ToString("D")),
+                ["holdId", "status"]).WaitAsync(cancellationToken);
+            leases.Add(new WaitingRoomLease(queueId, Guid.TryParse(fields[0].ToString(), out Guid holdId) ? holdId : null,
+                fields[1].ToString(), (long)entry.Score));
+        }
+        return leases;
     }
 
     private static QueueEntrySnapshot? Parse(RedisResult result)
@@ -258,5 +356,6 @@ public sealed class RedisWaitingRoomStore(IConnectionMultiplexer connection) : I
         $"wr:subject:{sale}:{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(subject))).ToLowerInvariant()}";
     private static RedisKey SequenceKey(string sale) => $"wr:sequence:{sale}";
     private static RedisKey QueueKey(string sale) => $"wr:queue:{sale}";
+    private static RedisKey ActiveKey(string sale) => $"wr:active:{sale}";
     private static RedisKey EntryKey(string id) => $"wr:entry:{id}";
 }

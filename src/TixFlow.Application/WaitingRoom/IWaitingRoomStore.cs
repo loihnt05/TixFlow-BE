@@ -22,4 +22,12 @@ public interface IWaitingRoomStore
         CancellationToken cancellationToken, int maxConcurrentAdmissions = 500);
     Task<string> BindIntentAsync(Guid queueId, Guid eventSessionId, Guid grantId, string subject,
         string idempotencyKeyHash, string requestHash, CancellationToken cancellationToken);
+    Task<bool> ActivateAsync(Guid queueId, Guid eventSessionId, Guid holdId,
+        DateTimeOffset expiresAtUtc, CancellationToken cancellationToken);
+    Task ReleaseAsync(Guid queueId, Guid eventSessionId, Guid holdId, CancellationToken cancellationToken);
+    Task RestoreAsync(Guid queueId, Guid eventSessionId, Guid holdId,
+        DateTimeOffset expiresAtUtc, CancellationToken cancellationToken);
+    Task<IReadOnlyList<WaitingRoomLease>> ListLeasesAsync(Guid eventSessionId, CancellationToken cancellationToken);
 }
+
+public sealed record WaitingRoomLease(Guid QueueId, Guid? HoldId, string Status, long ExpiresAtUnixMs);
