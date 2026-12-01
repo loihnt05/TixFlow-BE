@@ -404,8 +404,9 @@ public sealed class WaitingRoomTests(AuthApiFactory factory)
                 new { state = "Active", maxGrantsPerSecond = 5, maxConcurrentAdmissions = 2, expectedVersion = 0,
                     reason = "Open controlled sale" });
             Assert.True(active.StatusCode == HttpStatusCode.OK, await active.Content.ReadAsStringAsync());
-            Assert.Equal(1, (await Read(active)).GetProperty("data").GetProperty("version").GetInt32());
-            Assert.Equal(2, (await Read(active)).GetProperty("data").GetProperty("maxConcurrentAdmissions").GetInt32());
+            JsonElement activeData = (await Read(active)).GetProperty("data");
+            Assert.Equal(1, activeData.GetProperty("version").GetInt32());
+            Assert.Equal(2, activeData.GetProperty("maxConcurrentAdmissions").GetInt32());
             using HttpResponseMessage queued = await customer.PostAsJsonAsync("/api/v1/waiting-room/join",
                 new { eventSessionId = SessionId });
             Assert.Equal(HttpStatusCode.OK, queued.StatusCode);
@@ -421,8 +422,9 @@ public sealed class WaitingRoomTests(AuthApiFactory factory)
                 new { state = "Paused", maxGrantsPerSecond = 3, expectedVersion = 1,
                     reason = "Pause for operator check" });
             Assert.Equal(HttpStatusCode.OK, paused.StatusCode);
-            Assert.Equal(2, (await Read(paused)).GetProperty("data").GetProperty("version").GetInt32());
-            Assert.Equal(2, (await Read(paused)).GetProperty("data").GetProperty("maxConcurrentAdmissions").GetInt32());
+            JsonElement pausedData = (await Read(paused)).GetProperty("data");
+            Assert.Equal(2, pausedData.GetProperty("version").GetInt32());
+            Assert.Equal(2, pausedData.GetProperty("maxConcurrentAdmissions").GetInt32());
 
             using HttpResponseMessage closed = await admin.PutAsJsonAsync(path,
                 new { state = "Closed", maxGrantsPerSecond = 3, expectedVersion = 2,
