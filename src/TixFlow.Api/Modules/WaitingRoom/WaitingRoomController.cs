@@ -32,12 +32,23 @@ public sealed class WaitingRoomController(IServiceScopeFactory scopes, ILogger<W
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         int sample = 0;
+        DateTimeOffset nextDecisionCleanup = DateTimeOffset.MinValue;
         while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
                 await using AsyncServiceScope scope = scopes.CreateAsyncScope();
                 var db = scope.ServiceProvider.GetRequiredService<TixFlowDbContext>();
+                if (DateTimeOffset.UtcNow >= nextDecisionCleanup)
+                {
+                    // Decisions are operational telemetry, not a booking ledger.
+                    // Every replica may attempt this; the predicate makes retries safe.
+                    await db.Database.ExecuteSqlInterpolatedAsync($"""
+                        DELETE FROM waiting_room_admission_decisions
+                        WHERE decided_at_utc < {DateTimeOffset.UtcNow.AddDays(-7)}
+                        """, stoppingToken);
+                    nextDecisionCleanup = DateTimeOffset.UtcNow.AddHours(1);
+                }
                 var policies = await db.WaitingRoomPolicies.AsNoTracking()
                     .Where(policy => policy.State != WaitingRoomPolicyState.Disabled)
                     .Select(policy => new { policy.EventSessionId, policy.MaxGrantsPerSecond,

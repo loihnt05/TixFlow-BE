@@ -2,7 +2,7 @@
 
 ## Trước khi mở một đợt bán
 
-Áp dụng migration `014_waiting_room_policies.sql`, `015_waiting_room_policy_version.sql`, `016_waiting_room_admission_capacity.sql`, `017_waiting_room_active_holds.sql` và `018_waiting_room_adaptive_admission.sql`. Kiểm tra API `/health/ready`, PostgreSQL, Redis có persistence AOF, frontend checkout nhận được `join/status`, và scraper nội bộ đọc `/internal/metrics` khi `Monitoring:Enabled=true`. Policy mặc định là `Disabled`, nên việc deploy code không tự bật hàng chờ.
+Áp dụng migration `014_waiting_room_policies.sql`, `015_waiting_room_policy_version.sql`, `016_waiting_room_admission_capacity.sql`, `017_waiting_room_active_holds.sql`, `018_waiting_room_adaptive_admission.sql` và `019_waiting_room_decision_retention.sql`. Kiểm tra API `/health/ready`, PostgreSQL, Redis có persistence AOF, frontend checkout nhận được `join/status`, và scraper nội bộ đọc `/internal/metrics` khi `Monitoring:Enabled=true`. Policy mặc định là `Disabled`, nên việc deploy code không tự bật hàng chờ.
 
 Admin hoặc Organizer sở hữu sự kiện đọc:
 
@@ -47,6 +47,8 @@ Prometheus scrape API nội bộ mỗi 15 giây. Các metric không gắn nhãn 
 - `tixflow_waiting_room_controller_failures_total`: số vòng controller lỗi; log chỉ ghi loại exception.
 
 `deploy/monitoring/alerts.yml` cảnh báo khi queue >100 entry trong 5 phút, controller Active không hoàn thành vòng trong 30 giây, hoặc controller có lỗi. Quan sát thêm tỷ lệ 5xx HTTP, độ trễ status/Hold, Paid→Ticket, RabbitMQ backlog và bất biến inventory. Với nhiều replica, dùng `max` cho queue depth vì mỗi replica quan sát cùng Redis; không cộng các gauge này.
+
+Controller giữ decision telemetry 7 ngày và dọn dữ liệu cũ khi khởi động, sau đó tối đa một lần mỗi giờ trên từng replica. Index thời gian từ migration 019 hỗ trợ truy vấn xóa. Audit log và bản ghi booking không thuộc thao tác dọn này.
 
 ## Admission thích ứng và challenge
 

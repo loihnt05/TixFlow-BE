@@ -4,7 +4,7 @@ param(
     [ValidateRange(1,1000)][int]$Arrivals = 100,
     [ValidateRange(1,3600)][int]$ArrivalWindowSeconds = 1,
     [ValidateRange(1,1000)][int]$GrantsPerSecond = 5,
-    [ValidateSet(1,2)][int]$ApiReplicas = 2,
+    [ValidateSet(1,2,3)][int]$ApiReplicas = 2,
     [string]$CandidateImage,
     [switch]$Diagnostics
 )
@@ -17,6 +17,7 @@ $private = Join-Path $report 'private'
 $image = "tixflow-wr-candidate:$stamp"
 $compose = @('compose','--project-name',$project,'-f','docker-compose.load.yml','-f','docker-compose.waiting-room.load.yml')
 if ($ApiReplicas -eq 1) { $compose += @('-f','docker-compose.waiting-room.single-api.yml') }
+if ($ApiReplicas -eq 3) { $compose += @('-f','docker-compose.waiting-room.three-api.yml') }
 $names = @('IMAGE','PRIVATE','REPORT','RUN_ID','MODE','RATE','ARRIVALS','WINDOW','DIAGNOSTICS')
 $saved = @{}
 foreach ($name in $names) {
@@ -48,9 +49,10 @@ try {
     $env:TIXFLOW_LOAD_DIAGNOSTICS = if ($Diagnostics) { 'true' } else { 'false' }
 
     $inputs = @('docker-compose.load.yml','docker-compose.waiting-room.load.yml',
-        'docker-compose.waiting-room.single-api.yml',
+        'docker-compose.waiting-room.single-api.yml','docker-compose.waiting-room.three-api.yml',
         'infrastructure/load/nginx-waiting-room.conf',
-        'infrastructure/load/nginx-waiting-room.single-api.conf','load/waiting-room.js',
+        'infrastructure/load/nginx-waiting-room.single-api.conf',
+        'infrastructure/load/nginx-waiting-room.three-api.conf','load/waiting-room.js',
         'database/load/seed.sql','database/load/verify.sql','scripts/Invoke-WaitingRoomLoad.ps1')
     $hashes = @($inputs | ForEach-Object {
         @{ path=$_; sha256=(Get-FileHash -LiteralPath $_).Hash.ToLowerInvariant() }
@@ -67,7 +69,7 @@ try {
         runId=$stamp; mode=$Mode; offeredArrivals=$Arrivals; arrivalWindowSeconds=$ArrivalWindowSeconds
         grantsPerSecond=$GrantsPerSecond; apiReplicas=$ApiReplicas
         diagnosticsEnabled=[bool]$Diagnostics
-        apiCpuEach=(2 / $ApiReplicas); apiMemoryBytesEach=(1073741824 / $ApiReplicas)
+        apiCpuEach=(2 / $ApiReplicas); apiMemoryBytesEach=$(if ($ApiReplicas -eq 3) { 357564416 } else { 1073741824 / $ApiReplicas })
         postgresCpu=1; postgresMemoryBytes=536870912; dataset='waiting-room-load-v1'
         image=$imageId; revision=(git rev-parse HEAD).Trim(); dirty=(@(git status --porcelain).Count -gt 0)
         startedUtc=[DateTime]::UtcNow.ToString('o'); harnessInputs=$hashes; imageInputs=$sourceHashes
@@ -84,7 +86,8 @@ try {
     Invoke-Sql (Get-Content 'database/load/seed.sql' -Raw) | Out-Null
     Invoke-Sql "INSERT INTO waiting_room_policies(event_session_id,state,max_grants_per_second) VALUES ('80000000-0000-0000-0000-000000000002','$Mode',$GrantsPerSecond);" | Out-Null
     $services = @('issuer','api','worker','nginx')
-    if ($ApiReplicas -eq 2) { $services += 'api-replica' }
+    if ($ApiReplicas -ge 2) { $services += 'api-replica' }
+    if ($ApiReplicas -eq 3) { $services += 'api-replica-3' }
     Invoke-Docker ($compose + @('up','-d') + $services)
     $deadline = [DateTime]::UtcNow.AddMinutes(2)
     while (!(Test-Path (Join-Path $private 'tokens.json'))) {
@@ -118,7 +121,8 @@ FROM (
     $null = Get-Content -LiteralPath $statementsPath -Raw | ConvertFrom-Json
     $queueSize = [int](Invoke-Docker ($compose + @('exec','-T','redis','redis-cli','ZCARD','wr:queue:80000000-0000-0000-0000-000000000002')))
     $logServices = @('api','worker','redis')
-    if ($ApiReplicas -eq 2) { $logServices += 'api-replica' }
+    if ($ApiReplicas -ge 2) { $logServices += 'api-replica' }
+    if ($ApiReplicas -eq 3) { $logServices += 'api-replica-3' }
     Invoke-Docker ($compose + @('logs','--no-color') + $logServices) |
         Set-Content (Join-Path $report 'services.log') -Encoding utf8
     $violations = @($verification.PSObject.Properties |

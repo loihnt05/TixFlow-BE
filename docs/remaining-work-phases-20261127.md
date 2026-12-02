@@ -9,10 +9,10 @@
 | 03 | Tài khoản và dữ liệu nghiệm thu | Chuẩn bị 2 Customer, 2 Organizer, Admin; seed demo có version, ngày còn hiệu lực (`AUTH-01..04`, `DATA-01..11`) | Tái tạo fixture, không trùng ID, đúng quyền sở hữu; lưu manifest không chứa secret | Script refresh 03A đã viết, chờ DB |
 | 04 | E2E xác thực | Login, refresh, logout, quyền và ownership (`AUTH-05..15`) | Ma trận browser/API có Actual và evidence, không rò dữ liệu giữa user | Mã probe đã bổ sung, chờ 03 và browser |
 | 05 | E2E mua vé | Catalog → Hold → payment → QR → check-in, race/expiry/restart (`APP-07..20`) | UI, API và DB khớp; `oversold=0`; có evidence payment fail và tranh vé | Runner GA đã viết; chờ 04 và runtime |
-| 06 | Waiting Room capacity | Giới hạn grant đồng thời theo Redis; migration và quản trị policy | Test Redis/PostgreSQL đa replica và fail closed chạy qua | Mã đã viết, chờ test runtime |
+| 06 | Waiting Room capacity | Giới hạn grant đồng thời theo Redis; migration và quản trị policy | Test Redis/PostgreSQL đa replica và fail closed chạy qua | Test tích hợp 18/18 đạt 29/11; chưa chuyển thứ tự vì 05 còn cổng live |
 | 07 | Waiting Room active session | Giữ slot từ Hold qua checkout, heartbeat/timeout, giải phóng đúng một lần | `ActiveUsers ≤ Capacity` dưới tranh chấp/restart; không rò slot | Chờ 06 |
 | 08 | Admission thích ứng | Budget theo latency/lỗi/tải, hysteresis và metric quyết định; kiểm tra chống bot/bypass | Fault injection giảm/dừng grant và phục hồi có kiểm soát | Chờ 07 |
-| 09 | Tải và độ tin cậy | Soak 30 phút; đối chứng Active/Disabled 5.000 join, 1.000 admission, 3 replica; Redis/network failover (`PERF-SOAK`, `PERF-WR`) | Raw k6, invariant, SLO đã khóa, báo cáo tái lập; không gọi local benchmark là production | Chờ 08 và Docker |
+| 09 | Tải và độ tin cậy | Soak 30 phút; đối chứng Active/Disabled 5.000 join, 1.000 admission, 3 replica; Redis/network failover (`PERF-SOAK`, `PERF-WR`) | Raw k6, invariant, SLO đã khóa, báo cáo tái lập; không gọi local benchmark là production | Đã bắt đầu: một cặp smoke 3 replica đạt tính đúng, Active Hold p95 vượt ngưỡng cũ; còn tải đích/soak/failover |
 | 10 | AI provider thật | Seed/case đồng nhất, 20 case, chấm semantic/tool/latency/cost, test hội thoại (`AI-01..20`) | Có provider response thật, bảng chấm thủ công và evidence; key ngoài Git | Chờ 05 và key |
 | 11 | VPS và vận hành | DNS/TLS, image digest, smoke, backup/restore toàn stack, rollback, alert (`VPS-01..32`) | HTTPS và E2E chạy trên VPS; RTO/RPO thực đo; operator nhận alert | Chờ 09, 10 và VPS |
 | 12 | Bàn giao khóa luận | OpenAPI/snapshot/manifest, báo cáo 6 chương, video 8–12 phút, slide (`FINAL-01..10`) | Mọi số liệu truy về raw evidence/source; demo khớp bản triển khai | Chờ 11 |
@@ -74,3 +74,17 @@ Backend và test project đã build sạch ở lượt trước. Test tích hợ
 - [x] 12 test ngoại tuyến kiểm tra logic runner đã đạt; báo cáo giữ ID và HTTP evidence khi lỗi, không chứa token/QR.
 - [ ] Chạy bốn kịch bản `purchase`, `cancel`, `failed`, `timeout` theo [hướng dẫn runner](booking-acceptance-runner.md); sau đó check-in trong cửa thời gian hợp lệ.
 - [ ] Browser E2E, reserved seats, tranh vé, hết hạn, restart, invariant DB và Waiting Room vẫn chưa nghiệm thu. Không chuyển các mục này sang PASS từ test giả lập.
+
+## Phase 06 — Xác minh capacity trên dịch vụ cô lập (29/11/2026)
+
+- [x] Chạy `dotnet test tests/TixFlow.Api.Tests/TixFlow.Api.Tests.csproj -c Release --no-build --filter 'FullyQualifiedName~WaitingRoomTests|FullyQualifiedName~WaitingRoomResilienceTests' --logger 'trx;LogFileName=waiting-room-phase06-20261129.trx' --logger 'console;verbosity=minimal'` với Testcontainers PostgreSQL, Redis và RabbitMQ. Kết quả 18 passed, 0 failed, 0 skipped; TRX tại `tests/TixFlow.Api.Tests/TestResults/waiting-room-phase06-20261129.trx` (SHA-256 `26707C36DA100857DE6A7E4B3BB129D56FD3C7BE27D027ED3B59FCBD526EC03C`, artifact local bị `.gitignore` loại khỏi Git).
+- [x] Bộ test đã chạy các trường hợp grant đồng thời giữ giới hạn 2 và 3 slot, hai API host dùng chung Redis, policy version/audit, FIFO sau restart và fail closed khi Redis không sẵn sàng.
+- [x] Lượt đầu 17/18: test policy audit đọc cùng response body hai lần và gặp `ObjectDisposedException`; sửa test để đọc mỗi response một lần. Chạy riêng test đó 1/1 đạt, rồi chạy lại toàn bộ 18/18 đạt.
+- [ ] Chưa có lượt E2E với browser, tài khoản Keycloak nghiệm thu và stack nghiệp vụ đang chạy; Phase 05 vẫn là cổng chuyển bước. Kết quả Testcontainers này không thay cho đo tải 3 replica/soak hoặc nghiệm thu production.
+
+## Phase 09 — Kiểm tra ba replica ban đầu (02/12/2026)
+
+- [x] Runner Waiting Room hỗ trợ ba API replica qua Nginx với tổng budget API xấp xỉ 2 CPU/1 GiB. Compose `config --quiet` đạt; một cặp Active/Disabled dùng cùng image, dataset, 100 join/1 giây và 50 vé đạt cổng tính đúng: 50 Paid/Ticket, 50 conflict, 0 lỗi kỹ thuật, 0 dropped iteration, `oversold=0`, queue rỗng. [Báo cáo và giới hạn](reports/waiting-room-phase09-20261202.md).
+- [x] Decision telemetry của admission thích ứng giữ 7 ngày; controller xóa row cũ mỗi giờ, migration 019 thêm index theo thời gian. Test tích hợp xác nhận row 8 ngày bị xóa, row 6 ngày được giữ.
+- [ ] Active Hold p95 của smoke ba replica là 3.838 ms, vượt ngưỡng local 3.000 ms đã khóa cho campaign 100 join trước đó. Smoke script `passed=true` chỉ kiểm tra HTTP/invariant, không phải đạt SLO. Cần chốt workload/SLO riêng trước campaign quy mô đích và điều tra tranh chấp Hold.
+- [ ] Chưa chạy 5.000 join, 1.000 admission, soak 30 phút, Redis/network failover hoặc rollout. Không đóng Phase 09 từ một cặp smoke.
