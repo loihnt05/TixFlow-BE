@@ -14,7 +14,7 @@
 | 08 | Admission thích ứng | Budget theo latency/lỗi/tải, hysteresis và metric quyết định; kiểm tra chống bot/bypass | Fault injection giảm/dừng grant và phục hồi có kiểm soát | Chờ 07 |
 | 09 | Tải và độ tin cậy | Soak 30 phút; đối chứng Active/Disabled 5.000 join, 1.000 admission, 3 replica; Redis/network failover (`PERF-SOAK`, `PERF-WR`) | Raw k6, invariant, SLO đã khóa, báo cáo tái lập; không gọi local benchmark là production | Đã bắt đầu: một cặp smoke 3 replica đạt tính đúng, Active Hold p95 vượt ngưỡng cũ; còn tải đích/soak/failover |
 | 10 | AI provider thật | Seed/case đồng nhất, 20 case, chấm semantic/tool/latency/cost, test hội thoại (`AI-01..20`) | Có provider response thật, bảng chấm thủ công và evidence; key ngoài Git | Đã chuẩn bị case từ acceptance seed và evaluator offline; chờ key, JWT, catalog live và chấm tay |
-| 11 | VPS và vận hành | DNS/TLS, image digest, smoke, backup/restore toàn stack, rollback, alert (`VPS-01..32`) | HTTPS và E2E chạy trên VPS; RTO/RPO thực đo; operator nhận alert | Chờ 09, 10 và VPS |
+| 11 | VPS và vận hành | DNS/TLS, image digest, smoke, backup/restore toàn stack, rollback, alert (`VPS-01..32`) | HTTPS và E2E chạy trên VPS; RTO/RPO thực đo; operator nhận alert | Đã thêm verifier backup/key archive và test offline; chờ 09, 10 và VPS |
 | 12 | Bàn giao khóa luận | OpenAPI/snapshot/manifest, báo cáo 6 chương, video 8–12 phút, slide (`FINAL-01..10`) | Mọi số liệu truy về raw evidence/source; demo khớp bản triển khai | Chờ 11 |
 
 ## Phase 01 đang thực hiện
@@ -98,3 +98,9 @@ Backend và test project đã build sạch ở lượt trước. Test tích hợ
 - [x] `Prepare-Phase10Cases.py` sinh đúng 20 case và hai hội thoại từ manifest acceptance refresh v2, kiểm tra anchor UTC, invariant và SHA-256 seed; ngày/ID không còn cố định theo baseline cũ. `Evaluate-Phase11.py` nhận case manifest, kiểm tra cấu trúc và preflight catalog trước provider call. [Hướng dẫn Phase 10](phase-10-ai-provider-preparation.md).
 - [x] Evaluator giữ conversation token trong bộ nhớ, không ghi JWT/confirmation token, lưu p50/p95/p99, lỗi/fallback, tool heuristic và ô chấm semantic riêng. Offline Python container: 6/6 test và validation template 20 case đạt.
 - [ ] Chưa có `OPENAI_API_KEY`, Customer JWT hay API local; chưa chạy acceptance seed/preflight trên DB thật, provider response, chấm tay, token usage/chi phí thực hoặc browser hội thoại. Không đóng Phase 10 từ kết quả offline.
+
+## Phase 11 — Chuẩn bị vận hành không có VPS (03/12/2026)
+
+- [x] `verify-backup.py` kiểm tra SHA-256 hai DB dump và archive key, chặn traversal/symlink/key sai trước khi restore; backup chỉ đánh dấu complete sau verifier. Restore drill ghi rõ key archive đã kiểm tra nhưng chưa phục hồi key volume. [Báo cáo phạm vi](phase-11-operations-preparation.md).
+- [x] Offline deployment tests 9/9 đạt; hai Bash script sửa đổi qua syntax check Linux.
+- [ ] Chưa có VPS/DNS/SSH; HTTPS, browser E2E, backup off-host, restore toàn stack, RTO/RPO, rollback và alert tới operator chưa được đo. Phase 09/10 vẫn còn gate riêng.

@@ -571,9 +571,9 @@ bash deploy/scripts/restore-drill.sh /opt/tixflow/backend/backups/<backup-id>
 bash deploy/scripts/rollback.sh /opt/tixflow/backend/releases/<known-good-id>
 ```
 
-- [ ] VPS-21: backup gồm DB TixFlow, DB Keycloak và QR/Data Protection keys; xác minh checksum, bản sao off-host và quyền truy cập.
+- [ ] VPS-21: backup gồm DB TixFlow, DB Keycloak và QR/Data Protection keys; `verify-backup.py` đã kiểm tra checksum/cấu trúc key archive trong test offline, vẫn phải xác minh backup thật, bản sao off-host và quyền truy cập.
 - [ ] VPS-22: cài/kiểm tra backup timer và TLS renewal timer; sửa user/path của systemd units đúng host; giữ tối thiểu 7 bản thành công theo runbook và giám sát dung lượng.
-- [ ] VPS-23: restore drill DB cách ly đạt; sau đó phục hồi **toàn stack cách ly** để thử login, đọc order/vé cũ và QR. Không dùng thời gian restore fixture 1,281s làm RTO thực tế.
+- [ ] VPS-23: restore drill DB cách ly đạt; script giờ xác minh key archive trước khi tạo DB tạm, nhưng chưa extract key volume. Sau đó phục hồi **toàn stack cách ly** để thử login, đọc order/vé cũ và QR. Không dùng thời gian restore fixture 1,281s làm RTO thực tế.
 - [ ] VPS-24: đo RTO từ lúc bắt đầu xử lý sự cố đến lúc luồng người dùng hoạt động; ghi RPO theo tuổi backup phục hồi thực tế và giao dịch có nguy cơ mất.
 - [ ] VPS-25: thử rollback image với migration tương thích; rollback script không undo schema/config. Nếu không tương thích thì dùng fix-forward hoặc quy trình phục hồi đã duyệt, không restore đè live tùy tiện.
 - [ ] VPS-26: Prometheus/Grafana có dữ liệu; cấu hình kênh gửi cảnh báo thật và gửi thử. Có alert rule không có nghĩa operator đã nhận được thông báo.
