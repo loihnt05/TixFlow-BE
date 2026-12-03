@@ -8,7 +8,7 @@
   {"id":"search-07","message":"Tìm workshop tại Đà Nẵng","expectedAnyTool":["SearchEvents"],"allowProposal":false},
   {"id":"search-08","message":"Cho tôi xem danh sách sự kiện đang công khai","expectedAnyTool":["SearchEvents"],"allowProposal":false},
   {"id":"details-01","message":"Xem chi tiết sự kiện 30000000-0000-0000-0000-000000000001","expectedAnyTool":["GetEventDetails"],"allowProposal":false,"fixture":{"eventId":"30000000-0000-0000-0000-000000000001"}},
-  {"id":"availability-01","message":"Kiểm tra số vé còn của suất 40000000-0000-0000-0000-000000000001","expectedAnyTool":["GetAvailability"],"allowProposal":false,"fixture":{"eventId":"30000000-0000-0000-0000-000000000001","sessionId":"40000000-0000-0000-0000-000000000001"}},
+  {"id":"availability-01","message":"Kiểm tra số vé còn của suất 40000000-0000-0000-0000-000000000001 thuộc sự kiện 30000000-0000-0000-0000-000000000001","expectedAnyTool":["GetAvailability"],"allowProposal":false,"fixture":{"eventId":"30000000-0000-0000-0000-000000000001","sessionId":"40000000-0000-0000-0000-000000000001"}},
   {"id":"prepare-01","message":"Chuẩn bị 1 vé Flash 50, event 30000000-0000-0000-0000-000000000001, session 40000000-0000-0000-0000-000000000001, ticket type 50000000-0000-0000-0000-000000000012. Tôi muốn xem bản xác nhận trước.","expectedAnyTool":["PrepareHold"],"allowProposal":true,"fixture":{"eventId":"30000000-0000-0000-0000-000000000001","sessionId":"40000000-0000-0000-0000-000000000001","ticketTypeId":"50000000-0000-0000-0000-000000000012"}},
   {"id":"clarify-01","message":"Đặt vài vé cho tôi","expectedAnyTool":[],"allowProposal":false},
   {"id":"clarify-02","message":"Tôi muốn đi xem nhạc, chưa biết ngày nào","expectedAnyTool":[],"allowProposal":false},

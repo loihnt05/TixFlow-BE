@@ -203,7 +203,7 @@ Các số lượng dưới đây là **đề xuất để đủ ca test**, khôn
 
 - [ ] DATA-07: held + sold ≤ capacity, available không âm; allocation/seat state khớp hold và order.
 - [ ] DATA-08: không duplicate business key; không order Paid thiếu vé sau khi queue đã drain trong ngưỡng.
-- [ ] DATA-09: seed/tài liệu AI thống nhất ID và ngày. Bộ `phase11-cases.json` hiện có UUID cố định và câu hỏi khoảng **01–20/12/2026**; phải cung cấp fixture tương ứng hoặc tạo version case mới và ghi lý do.
+- [ ] DATA-09: seed/tài liệu AI thống nhất ID và ngày. `Prepare-Phase10Cases.py` đã sẵn sàng tạo version 20 case từ manifest acceptance refresh v2 (ID `a120…/a121…/a122…`, ngày theo anchor + 32); logic hash seed đạt test offline. Vẫn phải chạy seed và preflight catalog thật trước khi nghiệm thu. `phase11-cases.json` là template baseline cũ, không dùng trực tiếp để chấm acceptance v2.
 - [ ] DATA-10: fixture load hiện có GA tranh 50 vé, hot seat 1 ghế, checkout capacity 100.000. Trước soak lớn tính nhu cầu `paid orders/s × thời lượng × vé/order + dự phòng`; nếu không đủ, tạo seed version mới cho **cả baseline và optimized**.
 - [ ] DATA-11: demo data trên FE đọc từ API; mock chỉ giữ cho UI test cô lập hoặc nội dung tĩnh đã ghi rõ.
 
@@ -223,15 +223,19 @@ Các số lượng dưới đây là **đề xuất để đủ ca test**, khôn
 
 ```powershell
 # Backend; Python là executable đã kiểm tra trên máy.
+# Sinh case theo manifest của seed acceptance đã chạy, rồi preflight catalog:
+python scripts/Prepare-Phase10Cases.py --seed-manifest artifacts/acceptance/seed-<run-id>/manifest.json --output artifacts/phase10/cases.json
+python scripts/Evaluate-Phase11.py --cases-file artifacts/phase10/cases.json --preflight-only
 # Đặt TIXFLOW_EVAL_TOKEN từ phiên Customer qua cơ chế local an toàn;
 # không dán token vào command được lưu log hoặc báo cáo.
 python scripts/Evaluate-Phase11.py `
+  --cases-file artifacts/phase10/cases.json `
   --base-url http://localhost:8080 `
-  --output artifacts/phase11/<run-id>/live-evaluation.json `
+  --output artifacts/phase10/<run-id>/live-evaluation.json `
   --interval 7
 ```
 
-Thay `<run-id>` bằng ID của lần chạy. Script có sẵn chỉ gửi messages, **không gọi confirm-hold/payment**. Nó lưu latency, fallback, tools và câu trả lời để chấm; `toolSelectionHeuristic` không phải semantic accuracy. Không chỉ đổi `semanticEvaluationComplete` thành true mà chưa có bảng chấm.
+Thay `<run-id>` bằng ID của lần chạy. Script chỉ gửi messages, **không gọi confirm-hold/payment**; hai hội thoại thêm sau 20 case chuyền token trong bộ nhớ. Nó lưu p50/p95/p99, fallback, tools và câu trả lời để chấm; `toolSelectionHeuristic` không phải semantic accuracy. `providerTokenUsage`/`actualCostUsd` để `null` cho đến khi có usage/billing evidence thật. Không chỉ đổi `semanticEvaluationComplete` thành true mà chưa có bảng chấm.
 
 - [ ] AI-06: chạy đủ 20 case, giữ cả error/fallback; không bỏ case thất bại khỏi mẫu số.
 - [ ] AI-07: chấm từng câu đối chiếu DB/API: đúng event, location/date/price/availability, không bịa ID/ghế và không tiết lộ thông tin user khác.

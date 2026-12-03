@@ -13,7 +13,7 @@
 | 07 | Waiting Room active session | Giữ slot từ Hold qua checkout, heartbeat/timeout, giải phóng đúng một lần | `ActiveUsers ≤ Capacity` dưới tranh chấp/restart; không rò slot | Chờ 06 |
 | 08 | Admission thích ứng | Budget theo latency/lỗi/tải, hysteresis và metric quyết định; kiểm tra chống bot/bypass | Fault injection giảm/dừng grant và phục hồi có kiểm soát | Chờ 07 |
 | 09 | Tải và độ tin cậy | Soak 30 phút; đối chứng Active/Disabled 5.000 join, 1.000 admission, 3 replica; Redis/network failover (`PERF-SOAK`, `PERF-WR`) | Raw k6, invariant, SLO đã khóa, báo cáo tái lập; không gọi local benchmark là production | Đã bắt đầu: một cặp smoke 3 replica đạt tính đúng, Active Hold p95 vượt ngưỡng cũ; còn tải đích/soak/failover |
-| 10 | AI provider thật | Seed/case đồng nhất, 20 case, chấm semantic/tool/latency/cost, test hội thoại (`AI-01..20`) | Có provider response thật, bảng chấm thủ công và evidence; key ngoài Git | Chờ 05 và key |
+| 10 | AI provider thật | Seed/case đồng nhất, 20 case, chấm semantic/tool/latency/cost, test hội thoại (`AI-01..20`) | Có provider response thật, bảng chấm thủ công và evidence; key ngoài Git | Đã chuẩn bị case từ acceptance seed và evaluator offline; chờ key, JWT, catalog live và chấm tay |
 | 11 | VPS và vận hành | DNS/TLS, image digest, smoke, backup/restore toàn stack, rollback, alert (`VPS-01..32`) | HTTPS và E2E chạy trên VPS; RTO/RPO thực đo; operator nhận alert | Chờ 09, 10 và VPS |
 | 12 | Bàn giao khóa luận | OpenAPI/snapshot/manifest, báo cáo 6 chương, video 8–12 phút, slide (`FINAL-01..10`) | Mọi số liệu truy về raw evidence/source; demo khớp bản triển khai | Chờ 11 |
 
@@ -92,3 +92,9 @@ Backend và test project đã build sạch ở lượt trước. Test tích hợ
 - [x] Soak Active 30 phút: 1.000 join/admission, 50 Hold/Paid/Ticket, 950 conflict, 0 lỗi kỹ thuật/invariant; status p95 7,82 ms, Hold p95 23,69 ms, join→decision p95 5,22 s, Paid→Ticket p95 1,09 s đều đạt gate soak. Raw và audit trong artifact local, số liệu ở [báo cáo quy mô đích](reports/waiting-room-phase09-scale-20261203.md).
 - [x] Regression backend `Category!=Baseline` 156/156 đạt trên source cuối; test Redis stop/restart bổ sung kiểm tra grant thất bại trong outage rồi hồi phục FIFO. TRX SHA-256 và failure-mode coverage ở báo cáo quy mô đích.
 - [ ] Diễn tập mất mạng thực tế, PostgreSQL suy giảm và rollout/rollback trên môi trường triển khai còn mở. Test tích hợp Redis restart, controller restart và endpoint không sẵn sàng kiểm tra các failure mode tương ứng nhưng không thay cho diễn tập triển khai.
+
+## Phase 10 — Chuẩn bị đánh giá AI provider thật (03/12/2026)
+
+- [x] `Prepare-Phase10Cases.py` sinh đúng 20 case và hai hội thoại từ manifest acceptance refresh v2, kiểm tra anchor UTC, invariant và SHA-256 seed; ngày/ID không còn cố định theo baseline cũ. `Evaluate-Phase11.py` nhận case manifest, kiểm tra cấu trúc và preflight catalog trước provider call. [Hướng dẫn Phase 10](phase-10-ai-provider-preparation.md).
+- [x] Evaluator giữ conversation token trong bộ nhớ, không ghi JWT/confirmation token, lưu p50/p95/p99, lỗi/fallback, tool heuristic và ô chấm semantic riêng. Offline Python container: 6/6 test và validation template 20 case đạt.
+- [ ] Chưa có `OPENAI_API_KEY`, Customer JWT hay API local; chưa chạy acceptance seed/preflight trên DB thật, provider response, chấm tay, token usage/chi phí thực hoặc browser hội thoại. Không đóng Phase 10 từ kết quả offline.
