@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
     [ValidateSet('Active','Disabled')][string]$Mode = 'Active',
-    [ValidateRange(1,1000)][int]$Arrivals = 100,
+    [ValidateSet('smoke','scale')][string]$Profile = 'smoke',
+    [ValidateRange(1,5000)][int]$Arrivals = 100,
     [ValidateRange(1,3600)][int]$ArrivalWindowSeconds = 1,
     [ValidateRange(1,1000)][int]$GrantsPerSecond = 5,
     [ValidateSet(1,2,3)][int]$ApiReplicas = 2,
@@ -18,7 +19,13 @@ $image = "tixflow-wr-candidate:$stamp"
 $compose = @('compose','--project-name',$project,'-f','docker-compose.load.yml','-f','docker-compose.waiting-room.load.yml')
 if ($ApiReplicas -eq 1) { $compose += @('-f','docker-compose.waiting-room.single-api.yml') }
 if ($ApiReplicas -eq 3) { $compose += @('-f','docker-compose.waiting-room.three-api.yml') }
-$names = @('IMAGE','PRIVATE','REPORT','RUN_ID','MODE','RATE','ARRIVALS','WINDOW','DIAGNOSTICS')
+if ($Profile -eq 'scale') {
+    if ($ApiReplicas -ne 3 -or $Arrivals -lt 20 -or $Arrivals % 20 -ne 0) {
+        throw 'Scale profile requires three API replicas and arrivals divisible by 20.'
+    }
+    $compose += @('-f','docker-compose.waiting-room.scale.yml')
+} elseif ($Arrivals -gt 1000) { throw 'Smoke profile supports at most 1,000 arrivals.' }
+$names = @('IMAGE','PRIVATE','REPORT','RUN_ID','MODE','RATE','ARRIVALS','WINDOW','DIAGNOSTICS','SCRIPT')
 $saved = @{}
 foreach ($name in $names) {
     $key = "TIXFLOW_LOAD_$name"
@@ -47,12 +54,16 @@ try {
     $env:TIXFLOW_LOAD_ARRIVALS = "$Arrivals"
     $env:TIXFLOW_LOAD_WINDOW = "$ArrivalWindowSeconds"
     $env:TIXFLOW_LOAD_DIAGNOSTICS = if ($Diagnostics) { 'true' } else { 'false' }
+    $env:TIXFLOW_LOAD_SCRIPT = if ($Profile -eq 'scale') { '/scripts/waiting-room-phase09.js' } else { '/scripts/waiting-room.js' }
 
     $inputs = @('docker-compose.load.yml','docker-compose.waiting-room.load.yml',
         'docker-compose.waiting-room.single-api.yml','docker-compose.waiting-room.three-api.yml',
+        'docker-compose.waiting-room.scale.yml',
         'infrastructure/load/nginx-waiting-room.conf',
         'infrastructure/load/nginx-waiting-room.single-api.conf',
-        'infrastructure/load/nginx-waiting-room.three-api.conf','load/waiting-room.js',
+        'infrastructure/load/nginx-waiting-room.three-api.conf',
+        'infrastructure/load/nginx-waiting-room.scale.conf',
+        'load/waiting-room.js','load/waiting-room-phase09.js',
         'database/load/seed.sql','database/load/verify.sql','scripts/Invoke-WaitingRoomLoad.ps1')
     $hashes = @($inputs | ForEach-Object {
         @{ path=$_; sha256=(Get-FileHash -LiteralPath $_).Hash.ToLowerInvariant() }
@@ -66,11 +77,13 @@ try {
     if (!$CandidateImage) { Invoke-Docker @('build','-f','infrastructure/baseline/Dockerfile','-t',$image,'.') }
     $imageId = (Invoke-Docker @('image','inspect',$image,'--format','{{.Id}}')).Trim()
     $manifest = [ordered]@{
-        runId=$stamp; mode=$Mode; offeredArrivals=$Arrivals; arrivalWindowSeconds=$ArrivalWindowSeconds
-        grantsPerSecond=$GrantsPerSecond; apiReplicas=$ApiReplicas
+        runId=$stamp; mode=$Mode; profile=$Profile; offeredArrivals=$Arrivals; arrivalWindowSeconds=$ArrivalWindowSeconds
+        grantsPerSecond=$GrantsPerSecond; apiReplicas=$ApiReplicas; identityPrewarmed=($Profile -eq 'scale')
         diagnosticsEnabled=[bool]$Diagnostics
-        apiCpuEach=(2 / $ApiReplicas); apiMemoryBytesEach=$(if ($ApiReplicas -eq 3) { 357564416 } else { 1073741824 / $ApiReplicas })
-        postgresCpu=1; postgresMemoryBytes=536870912; dataset='waiting-room-load-v1'
+        apiCpuEach=$(if ($Profile -eq 'scale') { 1 } else { 2 / $ApiReplicas }); apiMemoryBytesEach=$(if ($Profile -eq 'scale') { 536870912 } elseif ($ApiReplicas -eq 3) { 357564416 } else { 1073741824 / $ApiReplicas })
+        postgresCpu=$(if ($Profile -eq 'scale') { 2 } else { 1 }); postgresMemoryBytes=$(if ($Profile -eq 'scale') { 1073741824 } else { 536870912 })
+        redisCpu=$(if ($Profile -eq 'scale') { 1 } else { 0.5 }); redisMemoryBytes=$(if ($Profile -eq 'scale') { 536870912 } else { 268435456 })
+        dataset='waiting-room-load-v1'
         image=$imageId; revision=(git rev-parse HEAD).Trim(); dirty=(@(git status --porcelain).Count -gt 0)
         startedUtc=[DateTime]::UtcNow.ToString('o'); harnessInputs=$hashes; imageInputs=$sourceHashes
     }
@@ -84,6 +97,13 @@ try {
         Invoke-Sql (Get-Content -LiteralPath $migration.FullName -Raw) | Out-Null
     }
     Invoke-Sql (Get-Content 'database/load/seed.sql' -Raw) | Out-Null
+    if ($Profile -eq 'scale') {
+        # These customers are already logged in; align seeded local profiles with
+        # their JWT claims so a join burst does not measure 5,000 first-login writes.
+        Invoke-Sql "UPDATE users SET display_name = 'Load Test' WHERE identity_subject LIKE 'baseline-v1-%';" | Out-Null
+        $aligned = [int](Invoke-Sql "SELECT count(*) FROM users WHERE identity_subject LIKE 'baseline-v1-%' AND display_name = 'Load Test';")
+        if ($aligned -ne 10000) { throw "Expected 10,000 aligned load identities, found $aligned." }
+    }
     Invoke-Sql "INSERT INTO waiting_room_policies(event_session_id,state,max_grants_per_second) VALUES ('80000000-0000-0000-0000-000000000002','$Mode',$GrantsPerSecond);" | Out-Null
     $services = @('issuer','api','worker','nginx')
     if ($ApiReplicas -ge 2) { $services += 'api-replica' }
@@ -128,10 +148,34 @@ FROM (
     $violations = @($verification.PSObject.Properties |
         Where-Object { $_.Name -notin @('inventory','paid_orders','tickets') -and $_.Value -ne 0 })
     $changed = @($hashes | Where-Object { (Get-FileHash -LiteralPath $_.path).Hash.ToLowerInvariant() -ne $_.sha256 })
+    $scaleCounts = $null
+    $scalePassed = $true
+    if ($Profile -eq 'scale') {
+        $summary = Get-Content (Join-Path $report 'summary.json') -Raw | ConvertFrom-Json
+        $followed = $Arrivals / 5
+        $expectedHolds = [Math]::Min($followed, 50)
+        $scaleCounts = [ordered]@{
+            joins=$summary.metrics.wr09_joins.values.count
+            admitted=$summary.metrics.wr09_admitted.values.count
+            abandoned=$summary.metrics.wr09_abandoned.values.count
+            holds=$summary.metrics.wr09_holds.values.count
+            conflicts=$summary.metrics.wr09_capacity_conflicts.values.count
+            technicalRate=$summary.metrics.wr09_technical_errors.values.rate
+            failedChecks=$summary.metrics.checks.values.fails
+            droppedIterations=$summary.metrics.dropped_iterations.values.count
+        }
+        $expectedAdmitted = if ($Mode -eq 'Active') { $followed } else { 0 }
+        $expectedAbandoned = if ($Mode -eq 'Active') { $Arrivals - $followed } else { 0 }
+        $scalePassed = $scaleCounts.joins -eq $Arrivals -and $scaleCounts.admitted -eq $expectedAdmitted `
+            -and $scaleCounts.abandoned -eq $expectedAbandoned -and $scaleCounts.holds -eq $expectedHolds `
+            -and $scaleCounts.conflicts -eq ($followed - $expectedHolds) `
+            -and $scaleCounts.technicalRate -eq 0 -and $scaleCounts.failedChecks -eq 0 `
+            -and $scaleCounts.droppedIterations -eq 0
+    }
     $result = [ordered]@{
-        passed=($k6Exit -eq 0 -and $violations.Count -eq 0 -and $queueSize -eq 0 -and $changed.Count -eq 0)
+        passed=($k6Exit -eq 0 -and $violations.Count -eq 0 -and $queueSize -eq 0 -and $changed.Count -eq 0 -and $scalePassed)
         k6Exit=$k6Exit; invariantViolations=@($violations | ForEach-Object Name)
-        queueRemaining=$queueSize; changedHarnessInputs=@($changed | ForEach-Object path)
+        queueRemaining=$queueSize; changedHarnessInputs=@($changed | ForEach-Object path); scaleCounts=$scaleCounts
         finishedUtc=[DateTime]::UtcNow.ToString('o')
     }
     $result | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $report 'result.json') -Encoding utf8

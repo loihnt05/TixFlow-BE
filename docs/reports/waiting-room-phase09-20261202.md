@@ -1,5 +1,7 @@
 # Waiting Room Phase 09 — ba replica, cặp smoke đầu tiên
 
+Kết quả tiếp theo: [chiến dịch ba cặp 5.000 join ngày 03/12/2026](waiting-room-phase09-scale-20261203.md) đạt gate tính đúng nhưng không đạt gate độ trễ. Các cổng bên dưới phản ánh trạng thái tại thời điểm smoke đầu tiên.
+
 Ngày đo: 02/12/2026. Đây là phép kiểm tra local ban đầu, chưa phải campaign 5.000 join/1.000 admission hoặc soak 30 phút. Runner dùng ba API sau Nginx, mỗi API giới hạn 0,666 CPU và 341 MiB; tổng API xấp xỉ 2 CPU/1 GiB. PostgreSQL 1 CPU/512 MiB, Worker 0,5 CPU/512 MiB và Redis 0,5 CPU/256 MiB. Hai run dùng cùng image `sha256:859743bfd51e376419abd6f37f7078c462415d71178543e5f9d06ba5dd0fe6d0`, cùng hash harness/source, dataset, 100 join trong một giây và 50 vé. Active chạy trước Disabled.
 
 | Run | Mode | Join | Admitted | Hold/Paid/Ticket | Conflict | Status p95 | Hold p95/p99 | Join→decision p95 | Paid→Ticket p95 |

@@ -140,6 +140,8 @@ public sealed class WaitingRoomResilienceTests(AuthApiFactory factory)
             QueueEntrySnapshot first = await store.JoinAsync(sale, "restart-first", CancellationToken.None);
             QueueEntrySnapshot second = await store.JoinAsync(sale, "restart-second", CancellationToken.None);
             await redis.StopAsync();
+            await Assert.ThrowsAnyAsync<RedisException>(() =>
+                store.GrantNextAsync(sale, 5, CancellationToken.None));
             await redis.StartAsync();
             var recoveredOptions = ConfigurationOptions.Parse($"{redis.Hostname}:{redis.GetMappedPublicPort(6379)}");
             recoveredOptions.AbortOnConnectFail = true;

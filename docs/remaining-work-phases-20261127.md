@@ -82,9 +82,13 @@ Backend và test project đã build sạch ở lượt trước. Test tích hợ
 - [x] Lượt đầu 17/18: test policy audit đọc cùng response body hai lần và gặp `ObjectDisposedException`; sửa test để đọc mỗi response một lần. Chạy riêng test đó 1/1 đạt, rồi chạy lại toàn bộ 18/18 đạt.
 - [ ] Chưa có lượt E2E với browser, tài khoản Keycloak nghiệm thu và stack nghiệp vụ đang chạy; Phase 05 vẫn là cổng chuyển bước. Kết quả Testcontainers này không thay cho đo tải 3 replica/soak hoặc nghiệm thu production.
 
-## Phase 09 — Kiểm tra ba replica ban đầu (02/12/2026)
+## Phase 09 — Kiểm tra ba replica và tải quy mô đích (03/12/2026)
 
 - [x] Runner Waiting Room hỗ trợ ba API replica qua Nginx với tổng budget API xấp xỉ 2 CPU/1 GiB. Compose `config --quiet` đạt; một cặp Active/Disabled dùng cùng image, dataset, 100 join/1 giây và 50 vé đạt cổng tính đúng: 50 Paid/Ticket, 50 conflict, 0 lỗi kỹ thuật, 0 dropped iteration, `oversold=0`, queue rỗng. [Báo cáo và giới hạn](reports/waiting-room-phase09-20261202.md).
 - [x] Decision telemetry của admission thích ứng giữ 7 ngày; controller xóa row cũ mỗi giờ, migration 019 thêm index theo thời gian. Test tích hợp xác nhận row 8 ngày bị xóa, row 6 ngày được giữ.
 - [ ] Active Hold p95 của smoke ba replica là 3.838 ms, vượt ngưỡng local 3.000 ms đã khóa cho campaign 100 join trước đó. Smoke script `passed=true` chỉ kiểm tra HTTP/invariant, không phải đạt SLO. Cần chốt workload/SLO riêng trước campaign quy mô đích và điều tra tranh chấp Hold.
-- [ ] Chưa chạy 5.000 join, 1.000 admission, soak 30 phút, Redis/network failover hoặc rollout. Không đóng Phase 09 từ một cặp smoke.
+- [x] Ba cặp Active/Disabled độc lập, đảo thứ tự, cùng image/harness/dataset/tài nguyên: cả sáu có 5.000 join `200`, 0 lỗi kỹ thuật, 0 oversell và queue rỗng; mỗi Active có 1.000 admission, 4.000 abandon, 50 Hold và 950 conflict. [Báo cáo quy mô đích](reports/waiting-room-phase09-scale-20261203.md) và raw local ghi số liệu từng run.
+- [ ] Gate độ trễ của campaign quy mô đích không đạt: Active cặp 2 status p95 619 ms >500 ms, Active cặp 3 join p95 38,61 s >30 s. Không dùng median hoặc pilot đạt để che hai lần vượt ngưỡng; cần điều tra tail latency và chạy lại campaign đã khóa trước khi đóng Phase 09.
+- [x] Soak Active 30 phút: 1.000 join/admission, 50 Hold/Paid/Ticket, 950 conflict, 0 lỗi kỹ thuật/invariant; status p95 7,82 ms, Hold p95 23,69 ms, join→decision p95 5,22 s, Paid→Ticket p95 1,09 s đều đạt gate soak. Raw và audit trong artifact local, số liệu ở [báo cáo quy mô đích](reports/waiting-room-phase09-scale-20261203.md).
+- [x] Regression backend `Category!=Baseline` 156/156 đạt trên source cuối; test Redis stop/restart bổ sung kiểm tra grant thất bại trong outage rồi hồi phục FIFO. TRX SHA-256 và failure-mode coverage ở báo cáo quy mô đích.
+- [ ] Diễn tập mất mạng thực tế, PostgreSQL suy giảm và rollout/rollback trên môi trường triển khai còn mở. Test tích hợp Redis restart, controller restart và endpoint không sẵn sàng kiểm tra các failure mode tương ứng nhưng không thay cho diễn tập triển khai.

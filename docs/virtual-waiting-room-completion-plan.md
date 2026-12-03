@@ -40,7 +40,7 @@ Dùng p95 Hold, tỷ lệ 429/5xx và tín hiệu pool/DB/worker để tính adm
 
 Chạy k6 với cùng dữ liệu và hạ tầng cho hai cấu hình Waiting Room Active/Disabled: 5.000 join đồng thời, 1.000 lượt cấp quyền, ba API replica. Thu p50/p95/p99, throughput, error, queue wait, FIFO, oversell, CPU/RAM và số slot active. Diễn tập Redis kill/restart, đứt mạng, controller failover và PostgreSQL suy giảm; lưu log, cấu hình, raw result và ngưỡng pass/fail trước khi chạy. Chỉ bật policy production sau khi các cổng nghiệm thu và rollback thực tế qua.
 
-**Tiêu chí nghiệm thu:** báo cáo tái lập được, không vượt capacity, không oversell, FIFO đúng theo chính sách, không bypass lúc Redis lỗi, độ trễ đạt ngưỡng đã khóa. Trạng thái: **một cặp smoke ba replica 100 join đạt tính đúng, Active Hold p95 vượt ngưỡng tham chiếu; chưa có bằng chứng ở quy mô đích**. [Báo cáo Phase 09](reports/waiting-room-phase09-20261202.md) ghi số liệu và cổng còn mở.
+**Tiêu chí nghiệm thu:** báo cáo tái lập được, không vượt capacity, không oversell, FIFO đúng theo chính sách, không bypass lúc Redis lỗi, độ trễ đạt ngưỡng đã khóa. Trạng thái: **ba cặp 5.000 join/1.000 admission đạt tính đúng nhưng không đạt gate độ trễ**: một Active status p95 619 ms >500 ms và một Active join p95 38,61 s >30 s. Soak 30 phút đạt riêng các gate tính đúng và độ trễ; network fault và rollout còn mở. Không bật policy production từ kết quả local này. [Báo cáo smoke](reports/waiting-room-phase09-20261202.md) và [báo cáo quy mô đích](reports/waiting-room-phase09-scale-20261203.md) ghi số liệu, artifact và giới hạn.
 
 ## Hướng mở rộng sau nghiệm thu
 

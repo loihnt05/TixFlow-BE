@@ -39,7 +39,9 @@ public static class DependencyInjection
             ConfigurationOptions options = ConfigurationOptions.Parse(redis);
             options.AbortOnConnectFail = false;
             options.ConnectTimeout = 1000;
-            options.AsyncTimeout = 1000;
+            // A burst can queue commands briefly behind Redis Lua work. The API
+            // still fails closed when Redis does not answer within this bound.
+            options.AsyncTimeout = 3000;
             return ConnectionMultiplexer.Connect(options);
         });
         services.AddSingleton<IWaitingRoomStore, RedisWaitingRoomStore>();

@@ -47,4 +47,4 @@ services:
       WAITING_ROOM_RATE: ${TIXFLOW_LOAD_RATE:-5}
       WAITING_ROOM_ARRIVALS: ${TIXFLOW_LOAD_ARRIVALS:-100}
       WAITING_ROOM_WINDOW_SECONDS: ${TIXFLOW_LOAD_WINDOW:-1}
-    command: [run, --out, json=/reports/raw.json.gz, /scripts/waiting-room.js]
+    command: [run, --out, json=/reports/raw.json.gz, "${TIXFLOW_LOAD_SCRIPT:-/scripts/waiting-room.js}"]
