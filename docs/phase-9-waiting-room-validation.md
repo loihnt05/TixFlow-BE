@@ -2,6 +2,8 @@
 
 **Measured outcome, 03/12/2026:** the three paired 5,000 join campaign passed all correctness checks, but failed the locked latency gate in two Active runs (status p95 619 ms; join p95 38.61 s). The separate 30 minute soak passed its correctness and latency gates. See [the scale report](reports/waiting-room-phase09-scale-20261203.md) for raw artifact references, fault checks, and remaining limits. Phase 09 remains open.
 
+The [05/12 diagnostic Active pilot](reports/waiting-room-phase09-diagnostics-20261205.md) added matched Nginx/API request timing. Its status p95 still failed the 500 ms gate; it does not count toward the three-pair campaign.
+
 This profile is isolated from the development stack. The first 5,000 join Active/Disabled pair on 02/12/2026 was a calibration pilot; it is not part of the three independent validation pairs below. The first formal campaign stopped after one join returned 503 in its fifth run and is retained as a failed artifact. A second pilot with Redis 1 CPU and 25 grants/s passed; the restarted campaign then stopped on one join 503 in its first run. A new image with a 3 second Redis command timeout exposed a fixture mismatch: the seed display name differed from the JWT, causing 5,000 first-login style upserts and client timeouts. The scale runner now aligns those names before load. The load generator starts 250 VUs together; each issues a batch of 20 joins, then follows four customers. The other 16 per VU deliberately abandon. In Active mode, exactly 1,000 selected customers must be admitted and attempt Hold. The 50 ticket inventory should produce 50 Holds and 950 inventory conflicts. In Disabled mode, the same 1,000 selected customers attempt Hold directly. This profile tests already logged-in, seeded users; first-login synchronization is outside this comparison.
 
 The isolated scale overlay sets each API pool to 24 and Worker pool to 12, below PostgreSQL's 120 connection limit. It raises the join quota for the one k6 source IP to 100,000/minute, allocates 1 CPU/512 MiB per API, 2 CPU/1 GiB to PostgreSQL, 1 CPU/512 MiB to Redis, 1 CPU to Nginx, 2 CPU/2 GiB to k6, and uses a larger Nginx listen backlog. The earlier 2 CPU total API/1 CPU PostgreSQL local budget produced join client timeouts at 5,000; this larger fixed budget tests the target burst rather than silently changing resources between modes. These settings apply only to the experiment. Raw k6 points establish the actual arrival and completion span; `Arrivals=5000` is the offered count, not a promise that all 5,000 HTTP calls start in exactly one second.
@@ -19,8 +21,12 @@ Redis restart, API controller restart, and Redis endpoint failure must preserve 
 Run from backend root with a known candidate image containing current `src` and migrations:
 
 ```powershell
+./scripts/Invoke-WaitingRoomLoad.ps1 -Profile scale -Mode Active -Arrivals 5000 -GrantsPerSecond 25 -ApiReplicas 3 -CandidateImage <image> -Diagnostics
+node scripts/Analyze-WaitingRoomPhase09Timings.mjs artifacts/waiting-room/<diagnostic-run-directory>
 ./scripts/Invoke-WaitingRoomPhase09Campaign.ps1 -CandidateImage <image> -Repetitions 3
 node scripts/Summarize-WaitingRoomPhase09.mjs artifacts/waiting-room/<campaign-directory>
 ./scripts/Invoke-WaitingRoomLoad.ps1 -Profile smoke -Mode Active -Arrivals 1000 -ArrivalWindowSeconds 1800 -GrantsPerSecond 5 -ApiReplicas 3 -CandidateImage <image>
 node scripts/Summarize-WaitingRoomPhase09Soak.mjs artifacts/waiting-room/<soak-run-directory>
 ```
+
+Chạy pilot với `-Diagnostics` trước để phân tích; campaign nghiệm thu tiếp theo để Diagnostics tắt nhằm tránh overhead log dày đặc. Nếu chọn bật Diagnostics trong campaign, phải giữ cùng giá trị cho cả sáu run và ghi rõ overhead. `services.log` gồm API và Nginx: so sánh client `http_req_duration` với Nginx `request_time`, `upstream_response_time`, rồi ghép `correlation_id` với log HTTP API và các chặng `WaitingRoomTiming` (identity, Join DB/abuse/Redis, Status Redis/sale state). Nginx chỉ ghi loại route, status, thời gian và địa chỉ upstream nội bộ; không ghi URI, query, JWT hay body. Lấy thêm mẫu CPU/RAM liên tục trong lúc burst trước khi kết luận nguyên nhân tail latency. Không dùng log chẩn đoán của run mới để sửa kết quả đã đo ngày 02–03/12.
