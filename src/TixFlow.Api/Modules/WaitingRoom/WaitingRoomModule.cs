@@ -68,17 +68,23 @@ public static class WaitingRoomModule
     {
         if (request.EventSessionId == Guid.Empty)
             return Problem(400, "EVENT_SESSION_REQUIRED");
+        bool measure = context.RequestServices.GetRequiredService<IConfiguration>()
+            .GetValue<bool>("WaitingRoom:DiagnosticsEnabled");
+        Stopwatch? timer = measure ? Stopwatch.StartNew() : null;
         var session = await db.EventSessions.AsNoTracking()
             .Where(item => item.Id == request.EventSessionId)
             .Select(item => new { item.Status, EventStatus = item.Event.Status })
             .SingleOrDefaultAsync(ct);
+        double sessionDbMs = timer?.Elapsed.TotalMilliseconds ?? 0;
         if (session is null) return Problem(404, "SESSION_NOT_FOUND");
         if (session.EventStatus != EventStatus.Published
             || session.Status is SessionStatus.SoldOut or SessionStatus.Cancelled or SessionStatus.Completed)
             return Problem(409, "SALES_WINDOW_CLOSED");
 
+        timer?.Restart();
         WaitingRoomPolicy? policy = await db.WaitingRoomPolicies.AsNoTracking()
             .SingleOrDefaultAsync(item => item.EventSessionId == request.EventSessionId, ct);
+        double policyDbMs = timer?.Elapsed.TotalMilliseconds ?? 0;
         if (policy is null || policy.State == WaitingRoomPolicyState.Disabled)
             return Results.Ok(new { data = new { mode = "Direct" } });
         if (policy.State == WaitingRoomPolicyState.Closed)
@@ -87,6 +93,7 @@ public static class WaitingRoomModule
         string subject = context.User.FindFirst("sub")!.Value;
         string ip = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
         WaitingRoomAbuseOptions limits = abuseOptions.Value;
+        timer?.Restart();
         if (limits.Enabled)
         {
             WaitingRoomJoinAccess access = await abuse.CheckJoinAsync(request.EventSessionId, subject, ip,
@@ -112,8 +119,15 @@ public static class WaitingRoomModule
                 await abuse.MarkChallengePassedAsync(request.EventSessionId, subject, ip, ct);
             }
         }
+        double abuseMs = timer?.Elapsed.TotalMilliseconds ?? 0;
         IWaitingRoomStore store = services.GetRequiredService<IWaitingRoomStore>();
+        timer?.Restart();
         QueueEntrySnapshot entry = await store.JoinAsync(request.EventSessionId, subject, ct);
+        if (measure)
+            context.RequestServices.GetRequiredService<ILoggerFactory>()
+                .CreateLogger("TixFlow.WaitingRoom.Diagnostics")
+                .LogInformation("WaitingRoomTiming join SessionDbMs {SessionDbMs} PolicyDbMs {PolicyDbMs} AbuseMs {AbuseMs} RedisMs {RedisMs}",
+                    sessionDbMs, policyDbMs, abuseMs, timer!.Elapsed.TotalMilliseconds);
         return Results.Ok(new { data = new { mode = "Waiting", entry.QueueId, entry.Status,
             entry.PositionEstimate, pollAfterMs = PollAfterMs(entry.QueueId) } });
     }
