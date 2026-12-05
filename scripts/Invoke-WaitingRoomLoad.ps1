@@ -140,7 +140,7 @@ FROM (
     Invoke-Sql $statementsSql | Out-File -LiteralPath $statementsPath -Encoding utf8
     $null = Get-Content -LiteralPath $statementsPath -Raw | ConvertFrom-Json
     $queueSize = [int](Invoke-Docker ($compose + @('exec','-T','redis','redis-cli','ZCARD','wr:queue:80000000-0000-0000-0000-000000000002')))
-    $logServices = @('api','worker','redis')
+    $logServices = @('api','worker','redis','nginx')
     if ($ApiReplicas -ge 2) { $logServices += 'api-replica' }
     if ($ApiReplicas -eq 3) { $logServices += 'api-replica-3' }
     Invoke-Docker ($compose + @('logs','--no-color') + $logServices) |
