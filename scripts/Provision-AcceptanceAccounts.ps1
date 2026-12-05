@@ -150,3 +150,33 @@ foreach ($account in $accounts) {
     }
     Write-Host "Configured $($account.label) with $($account.role) role."
 }
+
+$tokenVariables = @{
+    customerA = 'TIXFLOW_CUSTOMER_A_TOKEN'; customerB = 'TIXFLOW_CUSTOMER_B_TOKEN'
+    organizerA = 'TIXFLOW_ORGANIZER_A_TOKEN'; organizerB = 'TIXFLOW_ORGANIZER_B_TOKEN'
+    admin = 'TIXFLOW_ADMIN_TOKEN'
+}
+$previous = @{}
+try {
+    foreach ($account in $accounts) {
+        $login = Invoke-RestMethod -Method Post -Uri "$api/api/v1/auth/login" `
+            -ContentType 'application/json' -Body (@{
+                usernameOrEmail = $account.email; password = $account.password
+            } | ConvertTo-Json) -TimeoutSec 20
+        if (@($login.user.roles).Count -ne 1 -or $login.user.roles[0] -ne $account.role) {
+            throw "Unexpected application role for $($account.label)."
+        }
+        $variable = $tokenVariables[$account.label]
+        $previous[$variable] = [Environment]::GetEnvironmentVariable($variable)
+        [Environment]::SetEnvironmentVariable($variable, $login.accessToken)
+    }
+    & (Join-Path $PSScriptRoot 'Test-AcceptanceAccounts.ps1') `
+        -BaseUrl $api -ExpectedIssuer "$keycloak/realms/tixflow"
+    & (Join-Path $PSScriptRoot 'Test-AcceptanceAuthAccess.ps1') -BaseUrl $api
+}
+finally {
+    foreach ($variable in $previous.Keys) {
+        [Environment]::SetEnvironmentVariable($variable, $previous[$variable])
+    }
+}
+Write-Host "Test credentials (ignored by Git): $credentialsPath"
