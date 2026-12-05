@@ -110,3 +110,43 @@ else {
     $accounts | Select-Object label,username,email,role,password |
         ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $credentialsPath -Encoding utf8
 }
+
+foreach ($account in $accounts) {
+    $headers = Get-AdminHeaders
+    $foundResponse = Invoke-RestMethod -Method Get `
+        -Uri "$realmApi/users?email=$([uri]::EscapeDataString($account.email))&exact=true" `
+        -Headers $headers -TimeoutSec 15
+    $found = @($foundResponse | Where-Object { $null -ne $_ })
+    if ($found.Count -eq 0) {
+        $user = [ordered]@{
+            username = $account.email; email = $account.email; enabled = $true; emailVerified = $true
+            firstName = 'Acceptance'; lastName = $account.label
+            credentials = @(@{ type = 'password'; value = $account.password; temporary = $false })
+        }
+        Invoke-RestMethod -Method Post -Uri "$realmApi/users" -Headers $headers `
+            -ContentType 'application/json' -Body ($user | ConvertTo-Json -Depth 5) -TimeoutSec 15 | Out-Null
+        $foundResponse = Invoke-RestMethod -Method Get `
+            -Uri "$realmApi/users?email=$([uri]::EscapeDataString($account.email))&exact=true" `
+            -Headers $headers -TimeoutSec 15
+        $found = @($foundResponse | Where-Object { $null -ne $_ })
+    }
+    if ($found.Count -ne 1 -or $found[0].email -ne $account.email) {
+        throw "Could not identify $($account.label) by email."
+    }
+    $account.id = [string]$found[0].id
+    $mappingUri = "$realmApi/users/$($account.id)/role-mappings/realm"
+    $directResponse = Invoke-RestMethod -Method Get -Uri $mappingUri -Headers $headers -TimeoutSec 15
+    $direct = @($directResponse | Where-Object { $null -ne $_ })
+    if ($account.role -ne 'Customer' -and
+        @($direct | Where-Object { $_.name -eq 'default-roles-tixflow' }).Count -gt 0) {
+        $default = ConvertTo-Json -InputObject @($roles['default-roles-tixflow']) -Depth 6
+        Invoke-RestMethod -Method Delete -Uri $mappingUri -Headers $headers `
+            -ContentType 'application/json' -Body $default -TimeoutSec 15 | Out-Null
+    }
+    if (@($direct | Where-Object { $_.name -eq $account.role }).Count -eq 0) {
+        $role = ConvertTo-Json -InputObject @($roles[$account.role]) -Depth 6
+        Invoke-RestMethod -Method Post -Uri $mappingUri -Headers $headers `
+            -ContentType 'application/json' -Body $role -TimeoutSec 15 | Out-Null
+    }
+    Write-Host "Configured $($account.label) with $($account.role) role."
+}
