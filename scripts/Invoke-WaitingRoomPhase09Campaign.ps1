@@ -3,7 +3,8 @@ param(
     [Parameter(Mandatory)][string]$CandidateImage,
     [ValidateRange(1,3)][int]$Repetitions = 3,
     [ValidateRange(20,5000)][int]$Arrivals = 5000,
-    [ValidateRange(1,1000)][int]$GrantsPerSecond = 25
+    [ValidateRange(1,1000)][int]$GrantsPerSecond = 25,
+    [switch]$Diagnostics
 )
 $ErrorActionPreference = 'Stop'
 if ($Arrivals % 20 -ne 0) { throw 'Arrivals must be divisible by 20.' }
@@ -17,6 +18,7 @@ function Save-Status([string]$State, [string]$ErrorText = '') {
     [ordered]@{
         state=$State; startedUtc=$stamp; candidateImage=$CandidateImage
         arrivals=$Arrivals; grantsPerSecond=$GrantsPerSecond; repetitions=$Repetitions
+        diagnosticsEnabled=[bool]$Diagnostics
         runnerSha256=(Get-FileHash (Join-Path $PSScriptRoot 'Invoke-WaitingRoomLoad.ps1')).Hash.ToLowerInvariant()
         runs=@($runs); error=$ErrorText; updatedUtc=[DateTime]::UtcNow.ToString('o')
     } | ConvertTo-Json -Depth 6 | Set-Content $statusPath -Encoding utf8
@@ -29,7 +31,7 @@ try {
             $started = [DateTime]::UtcNow
             & (Join-Path $PSScriptRoot 'Invoke-WaitingRoomLoad.ps1') -Profile scale -Mode $mode `
                 -Arrivals $Arrivals -GrantsPerSecond $GrantsPerSecond -ApiReplicas 3 `
-                -CandidateImage $CandidateImage
+                -CandidateImage $CandidateImage -Diagnostics:$Diagnostics
             $candidates = @(Get-ChildItem (Join-Path $repo 'artifacts/waiting-room') -Directory |
                 Where-Object { $_.Name.EndsWith("-$($mode.ToLowerInvariant())") -and $_.CreationTimeUtc -ge $started.AddSeconds(-2) } |
                 Sort-Object CreationTimeUtc -Descending)

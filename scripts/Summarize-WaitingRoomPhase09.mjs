@@ -17,7 +17,7 @@ const identity = manifest => JSON.stringify(Object.fromEntries([
   'profile', 'offeredArrivals', 'grantsPerSecond', 'apiReplicas', 'identityPrewarmed', 'apiCpuEach',
   'apiMemoryBytesEach', 'postgresCpu', 'postgresMemoryBytes', 'redisCpu',
   'redisMemoryBytes', 'dataset',
-  'image', 'harnessInputs', 'imageInputs',
+  'image', 'diagnosticsEnabled', 'harnessInputs', 'imageInputs',
 ].map(key => [key, manifest[key]])));
 const median = values => {
   const sorted = values.filter(Number.isFinite).sort((a, b) => a - b);
