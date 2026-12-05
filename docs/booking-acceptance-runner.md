@@ -22,4 +22,4 @@ Kiểm tra logic runner ngoại tuyến:
 node --test tests/booking-acceptance.test.mjs
 ```
 
-12 test giả lập đã đạt ở lượt triển khai. Chưa chạy runner với hệ thống thật vì Docker daemon không khả dụng. Các mục APP-07..20 vẫn cần Actual/evidence từ môi trường thật trước khi đóng Phase 05.
+12 test giả lập đã đạt ở lượt triển khai. Ngày 05/12/2026, bốn kịch bản đã chạy qua Keycloak/API/Worker/DB của stack nghiệm thu cách ly và đều PASS; [báo cáo Actual/Evidence](reports/acceptance-local-20261205.md). Dùng `scripts/Run-BookingAcceptanceLocal.ps1` với file credentials Git-ignored từ `scripts/Provision-AcceptanceAccounts.ps1` để lấy JWT mới trong bộ nhớ rồi gọi runner. Khi khởi động stack bằng `docker compose -p tixflow-acceptance`, đặt `POSTGRES_DB=tixflow_acceptance` trong môi trường shell để API và migration cùng trỏ DB fixture. Không lặp lại Purchase trên fixture GA một vé đã bán; dùng DB/fixture mới. Browser E2E, reserved seats, check-in, tranh vé, expiry/restart và đối chiếu ownership vẫn cần nghiệm thu trước khi đóng Phase 05.
