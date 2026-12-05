@@ -81,3 +81,32 @@ if ($missingScopes.Count -gt 0) {
         -ContentType 'application/json' -Body $body -TimeoutSec 15 | Out-Null
     Write-Host 'Applied the source-defined application role scopes to the local login client.'
 }
+$accounts = @(
+    @{ label = 'customerA'; username = $names[0]; role = 'Customer' },
+    @{ label = 'customerB'; username = $names[1]; role = 'Customer' },
+    @{ label = 'organizerA'; username = $names[2]; role = 'Organizer' },
+    @{ label = 'organizerB'; username = $names[3]; role = 'Organizer' },
+    @{ label = 'admin'; username = $names[4]; role = 'Admin' }
+)
+if ($CredentialsPath) {
+    $credentialsPath = (Resolve-Path -LiteralPath $CredentialsPath).Path
+    $accounts = @(Get-Content -LiteralPath $credentialsPath -Raw | ConvertFrom-Json -AsHashtable)
+    if ($accounts.Count -ne 5 -or @($accounts | Where-Object {
+        $_.label -notin @('customerA','customerB','organizerA','organizerB','admin') -or
+        $_.email -ne "$($_.username)@example.invalid" -or -not $_.password
+    }).Count -gt 0) { throw 'Credentials file does not contain the five expected acceptance accounts.' }
+}
+else {
+    $stamp = [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ',
+        [System.Globalization.CultureInfo]::InvariantCulture)
+    $privateDir = Join-Path $repo "artifacts/acceptance/private-accounts-$stamp"
+    New-Item -ItemType Directory -Path $privateDir -Force | Out-Null
+    foreach ($account in $accounts) {
+        $bytes = [System.Security.Cryptography.RandomNumberGenerator]::GetBytes(24)
+        $account.password = [Convert]::ToBase64String($bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_')
+        $account.email = "$($account.username)@example.invalid"
+    }
+    $credentialsPath = Join-Path $privateDir 'credentials.json'
+    $accounts | Select-Object label,username,email,role,password |
+        ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $credentialsPath -Encoding utf8
+}
