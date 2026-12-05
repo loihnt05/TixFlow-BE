@@ -55,3 +55,29 @@ if ($clients.Count -ne 1 -or -not $clients[0].publicClient -or
     -not $clients[0].directAccessGrantsEnabled -or -not $clients[0].enabled) {
     throw 'The existing development login client does not match the expected public direct-grant settings.'
 }
+$existingResponse = Invoke-RestMethod -Method Get -Uri "$realmApi/users?max=100" -Headers $headers -TimeoutSec 15
+$existing = @($existingResponse | Where-Object { $null -ne $_ })
+$names = @('acceptance-customer-a', 'acceptance-customer-b', 'acceptance-organizer-a',
+    'acceptance-organizer-b', 'acceptance-admin')
+if (-not $CredentialsPath -and @($existing | Where-Object {
+    $_.PSObject.Properties['email'] -and $_.email -in @($names | ForEach-Object { "${_}@example.invalid" })
+}).Count -gt 0) { throw 'Acceptance users already exist; supply the original ignored credentials file to resume.' }
+
+$roles = @{}
+foreach ($name in @('Customer', 'Organizer', 'Admin', 'default-roles-tixflow')) {
+    $roles[$name] = Invoke-RestMethod -Method Get -Uri "$realmApi/roles/$name" -Headers $headers -TimeoutSec 15
+}
+$headers = Get-AdminHeaders
+$scopeUri = "$realmApi/clients/$($clients[0].id)/scope-mappings/realm"
+$scopeResponse = Invoke-RestMethod -Method Get -Uri $scopeUri -Headers $headers -TimeoutSec 15
+$scoped = @($scopeResponse | Where-Object { $null -ne $_ })
+$missingScopes = @('Customer', 'Organizer', 'Admin') | Where-Object {
+    $name = $_
+    @($scoped | Where-Object { $_.name -eq $name }).Count -eq 0
+}
+if ($missingScopes.Count -gt 0) {
+    $body = ConvertTo-Json -InputObject @($missingScopes | ForEach-Object { $roles[$_] }) -Depth 6
+    Invoke-RestMethod -Method Post -Uri $scopeUri -Headers $headers `
+        -ContentType 'application/json' -Body $body -TimeoutSec 15 | Out-Null
+    Write-Host 'Applied the source-defined application role scopes to the local login client.'
+}
