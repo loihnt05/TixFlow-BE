@@ -35,3 +35,23 @@ function Get-AdminHeaders {
     return @{ Authorization = "Bearer $($adminLogin.access_token)" }
 }
 $headers = Get-AdminHeaders
+$clientResponse = Invoke-RestMethod -Method Get -Uri "$realmApi/clients?clientId=tixflow-dev-login" `
+    -Headers $headers -TimeoutSec 15
+$clients = @($clientResponse | Where-Object { $null -ne $_ })
+if ($clients.Count -eq 0) {
+    $realmConfig = Get-Content -LiteralPath (Join-Path $repo 'infrastructure/keycloak/tixflow-realm.json') `
+        -Raw | ConvertFrom-Json
+    $client = @($realmConfig.clients | Where-Object clientId -eq 'tixflow-dev-login')
+    if ($client.Count -ne 1) { throw 'Source realm does not define exactly one development login client.' }
+    Invoke-RestMethod -Method Post -Uri "$realmApi/clients" -Headers $headers `
+        -ContentType 'application/json' -Body ($client[0] | ConvertTo-Json -Depth 12) `
+        -TimeoutSec 15 | Out-Null
+    Write-Host 'Added the source-defined development login client to the isolated realm.'
+    $clientResponse = Invoke-RestMethod -Method Get -Uri "$realmApi/clients?clientId=tixflow-dev-login" `
+        -Headers $headers -TimeoutSec 15
+    $clients = @($clientResponse | Where-Object { $null -ne $_ })
+}
+if ($clients.Count -ne 1 -or -not $clients[0].publicClient -or
+    -not $clients[0].directAccessGrantsEnabled -or -not $clients[0].enabled) {
+    throw 'The existing development login client does not match the expected public direct-grant settings.'
+}
