@@ -49,6 +49,16 @@ try {
         $previous[$variable] = [Environment]::GetEnvironmentVariable($variable)
         [Environment]::SetEnvironmentVariable($variable, $login.accessToken)
     }
+    Push-Location $repo
+    try {
+        $runnerArgs = @('scripts/Run-BookingAcceptance.mjs', '--execute', '--base-url',
+            'http://localhost:8080', '--event', $EventId.ToString(), '--session',
+            $SessionId.ToString(), '--ticket', $TicketTypeId.ToString(), '--scenario', $Scenario)
+        if ($CheckIn) { $runnerArgs += '--checkin' }
+        & node @runnerArgs
+        if ($LASTEXITCODE -ne 0) { throw "Booking acceptance $Scenario failed; inspect its report.json." }
+    }
+    finally { Pop-Location }
 }
 finally {
     foreach ($variable in $previous.Keys) {
