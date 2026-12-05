@@ -1,0 +1,27 @@
+# Phase 09: three independent API processes with the same 2 CPU/1 GiB total API budget.
+services:
+  api:
+    cpus: 0.666
+    mem_limit: 341m
+  api-replica:
+    cpus: 0.666
+    mem_limit: 341m
+  api-replica-3:
+    extends:
+      file: docker-compose.load.yml
+      service: api
+    cpus: 0.666
+    mem_limit: 341m
+    environment:
+      ConnectionStrings__Redis: redis:6379
+      Assistant__KeyDirectory: /state/assistant-keys
+      WaitingRoom__DiagnosticsEnabled: ${TIXFLOW_LOAD_DIAGNOSTICS:-false}
+    depends_on:
+      redis: {condition: service_healthy}
+  nginx:
+    volumes: !override
+      - ./infrastructure/load/nginx-waiting-room.three-api.conf:/etc/nginx/nginx.conf:ro
+    depends_on: !override
+      - api
+      - api-replica
+      - api-replica-3

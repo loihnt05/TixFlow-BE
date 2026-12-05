@@ -3,7 +3,7 @@ source "$(dirname "$0")/common.sh"
 lock_deploy
 backup=$(realpath "${1:?Usage: restore-drill.sh /absolute/backup/directory}")
 test -f "$backup/completed-at.txt"
-(cd "$backup" && sha256sum -c SHA256SUMS)
+python3 deploy/scripts/verify-backup.py --backup "$backup" --require-complete > /dev/null
 started=$(date +%s)
 database="restore_drill_$(date -u +%Y%m%d%H%M%S)_$$"
 created=0
@@ -32,6 +32,7 @@ p=Path(sys.argv[1]); start,end=map(int,sys.argv[2:])
 backup_time=datetime.datetime.fromisoformat((p/'completed-at.txt').read_text().strip().replace('Z','+00:00')).timestamp()
 (p/'restore-drill.json').write_text(json.dumps({'completedUtc':datetime.datetime.now(datetime.timezone.utc).isoformat(),
  'databaseRestoreSeconds':end-start,'backupAgeSeconds':max(0,start-int(backup_time)),
+ 'keyArchiveVerified':True,
  'scope':'both databases restored in isolation; application failover is a separate gate'},indent=2)+'\n')
 PY
 echo 'Both isolated database restores and invariants passed. No live database was replaced.'
