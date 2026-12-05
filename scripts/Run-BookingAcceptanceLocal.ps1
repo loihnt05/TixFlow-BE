@@ -28,3 +28,30 @@ $variables = [ordered]@{
     customerB = 'TIXFLOW_CUSTOMER_B_TOKEN'
     organizerA = 'TIXFLOW_ORGANIZER_A_TOKEN'
 }
+$previous = @{}
+try {
+    $labels = @('customerA', 'customerB')
+    if ($CheckIn) { $labels += 'organizerA' }
+    foreach ($label in $labels) {
+        $account = @($accounts | Where-Object label -eq $label)
+        if ($account.Count -ne 1 -or -not $account[0].email -or -not $account[0].password) {
+            throw "Missing local test credentials for $label."
+        }
+        $login = Invoke-RestMethod -Method Post -Uri 'http://localhost:8080/api/v1/auth/login' `
+            -ContentType 'application/json' -Body (@{
+                usernameOrEmail = $account[0].email; password = $account[0].password
+            } | ConvertTo-Json) -TimeoutSec 20
+        $expectedRole = if ($label -eq 'organizerA') { 'Organizer' } else { 'Customer' }
+        if (@($login.user.roles).Count -ne 1 -or $login.user.roles[0] -ne $expectedRole) {
+            throw "Unexpected role for $label."
+        }
+        $variable = $variables[$label]
+        $previous[$variable] = [Environment]::GetEnvironmentVariable($variable)
+        [Environment]::SetEnvironmentVariable($variable, $login.accessToken)
+    }
+}
+finally {
+    foreach ($variable in $previous.Keys) {
+        [Environment]::SetEnvironmentVariable($variable, $previous[$variable])
+    }
+}
