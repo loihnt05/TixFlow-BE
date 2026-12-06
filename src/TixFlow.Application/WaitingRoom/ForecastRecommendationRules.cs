@@ -8,8 +8,9 @@ public static class ForecastRecommendationRules
     public static ForecastRecommendation Recommend(int configuredRate, TrafficForecast forecast,
         double targetUtilization = .8)
     {
-        if (configuredRate < 1 || targetUtilization is <= 0 or > 1)
-            throw new ArgumentOutOfRangeException(nameof(configuredRate));
+        if (configuredRate < 1) throw new ArgumentOutOfRangeException(nameof(configuredRate));
+        if (targetUtilization is <= 0 or > 1 || !double.IsFinite(targetUtilization))
+            throw new ArgumentOutOfRangeException(nameof(targetUtilization));
         if (!double.IsFinite(forecast.HoldsPerSecond) || forecast.HoldsPerSecond < 0)
             return new(configuredRate, "FORECAST_UNAVAILABLE");
         if (forecast.HoldsPerSecond < configuredRate * targetUtilization)
