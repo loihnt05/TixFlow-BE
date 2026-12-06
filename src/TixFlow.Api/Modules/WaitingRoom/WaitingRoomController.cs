@@ -34,6 +34,9 @@ public sealed class WaitingRoomController(IServiceScopeFactory scopes, ILogger<W
         "Shadow baseline forecast of joins per second across active policies at the one-minute horizon.");
     private static readonly Gauge ForecastAlerts = Metrics.CreateGauge("tixflow_waiting_room_forecast_alert_policies",
         "Number of active policies above the configured shadow join threshold.");
+    private static readonly Gauge ForecastRecommendedBudget = Metrics.CreateGauge(
+        "tixflow_waiting_room_forecast_recommended_grants_per_second",
+        "Shadow advisory sum of recommended grant rates; not applied to admission.");
     private static readonly Counter ForecastFailures = Metrics.CreateCounter("tixflow_waiting_room_forecast_failures_total",
         "Shadow forecast failures, including unavailable telemetry.");
 
@@ -84,6 +87,7 @@ public sealed class WaitingRoomController(IServiceScopeFactory scopes, ILogger<W
                 {
                     ForecastJoins.Set(0);
                     ForecastAlerts.Set(0);
+                    ForecastRecommendedBudget.Set(0);
                 }
                 if (policies.Count > 0)
                 {
