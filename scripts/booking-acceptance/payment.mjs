@@ -11,7 +11,9 @@ export async function pay(api, config, order, state) {
   requireValue(payment.orderId === order.id && payment.amount === order.totalAmount &&
     payment.currency === order.currency, 'Payment differs from order');
   const { data: replay } = await api(path, request);
-  requireValue(replay.id === payment.id, 'Payment replay created another attempt');
+  requireValue(replay.id === payment.id && replay.orderId === payment.orderId &&
+    replay.amount === payment.amount && replay.currency === payment.currency,
+    'Payment replay created another attempt');
   const terminal = await poll(() => api(`/api/v1/payments/${payment.id}`), r => r.data.status !== 'Pending');
   requireValue(terminal.data.status === (outcome === 'Succeeded' ? 'Succeeded' : 'Failed'), 'Unexpected payment outcome');
   const { data: updated } = await api(`/api/v1/orders/${order.id}`);
