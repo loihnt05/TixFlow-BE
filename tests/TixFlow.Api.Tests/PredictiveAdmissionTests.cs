@@ -73,4 +73,20 @@ public sealed class PredictiveAdmissionTests
         }
         finally { File.Delete(path); }
     }
+
+    [Fact]
+    public void Trained_model_rejects_missing_horizons()
+    {
+        string path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, """
+                {"version":"incomplete","horizons":{
+                  "60":{"joins":[0,0,1,0],"statusReads":[0,0,1,0],"holds":[0,0,1,0]}}
+                }
+                """);
+            Assert.Throws<InvalidDataException>(() => new LinearTrafficForecaster(path));
+        }
+        finally { File.Delete(path); }
+    }
 }
