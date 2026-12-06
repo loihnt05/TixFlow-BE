@@ -120,6 +120,12 @@ public sealed class AdaptiveAdmissionTests(AuthApiFactory factory)
         AdmissionBudgetDecision stopped = await budgets.DecideAsync(sale, 10,
             new(AdmissionHealth.Stopped, "BROKER_UNAVAILABLE"), signals, CancellationToken.None, 8);
         Assert.Equal(0, stopped.EffectiveRate);
+        await redis.HashSetAsync($"wr:adaptive:{sale:D}", "updatedAt",
+            DateTimeOffset.UtcNow.AddSeconds(-6).ToUnixTimeMilliseconds());
+        AdmissionBudgetDecision rolledBack = await budgets.DecideAsync(sale, 10,
+            new(AdmissionHealth.Healthy, "HEALTHY"), signals, CancellationToken.None);
+        Assert.Equal(10, rolledBack.ConfiguredRate);
+        Assert.Equal(10, (int)await redis.HashGetAsync($"wr:adaptive:{sale:D}", "predictiveCap"));
     }
 
     [Fact]
