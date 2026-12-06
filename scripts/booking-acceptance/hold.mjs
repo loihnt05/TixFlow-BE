@@ -12,6 +12,8 @@ export async function createHold(api, config, state) {
   requireValue(hold.items?.length === 1 && hold.items[0].ticketTypeId === config.ticketTypeId &&
     hold.items[0].quantity === 1, 'Hold selection differs from request');
   const { data: replay } = await api('/api/v1/holds', request);
-  requireValue(replay.id === hold.id && replay.totalAmount === hold.totalAmount, 'Hold replay created a different reservation');
+  requireValue(replay.id === hold.id && replay.totalAmount === hold.totalAmount &&
+    replay.currency === hold.currency && replay.eventSessionId === hold.eventSessionId &&
+    replay.status === hold.status, 'Hold replay created a different reservation');
   return hold;
 }
