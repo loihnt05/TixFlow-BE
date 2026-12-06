@@ -42,6 +42,7 @@ public sealed class WaitingRoomController(IServiceScopeFactory scopes, ILogger<W
         int sample = 0;
         var alertStreak = new Dictionary<Guid, int>();
         var alerted = new HashSet<Guid>();
+        var lastForecastLog = new Dictionary<Guid, DateTimeOffset>();
         DateTimeOffset nextDecisionCleanup = DateTimeOffset.MinValue;
         while (!stoppingToken.IsCancellationRequested)
         {
@@ -75,6 +76,7 @@ public sealed class WaitingRoomController(IServiceScopeFactory scopes, ILogger<W
                     {
                         alertStreak.Remove(sessionId);
                         alerted.Remove(sessionId);
+                        lastForecastLog.Remove(sessionId);
                     }
                 }
                 ActivePolicies.Set(active.Length);
@@ -163,6 +165,17 @@ public sealed class WaitingRoomController(IServiceScopeFactory scopes, ILogger<W
                                 var windows = await predictiveStore.ReadAsync(policy.EventSessionId, stoppingToken);
                                 TrafficForecast oneMinute = forecaster.Predict(windows.Previous, windows.Latest)[0];
                                 shadowJoins += oneMinute.JoinsPerSecond;
+                                DateTimeOffset forecastAt = DateTimeOffset.UtcNow;
+                                if (!lastForecastLog.TryGetValue(policy.EventSessionId, out DateTimeOffset lastLog)
+                                    || forecastAt - lastLog >= TimeSpan.FromSeconds(30))
+                                {
+                                    logger.LogInformation("ShadowForecast SessionId {SessionId} WindowEndUtc {WindowEndUtc} PreviousJoins {PreviousJoins} LatestJoins {LatestJoins} PreviousStatus {PreviousStatus} LatestStatus {LatestStatus} PreviousHolds {PreviousHolds} LatestHolds {LatestHolds} ForecastJoinsPerSecond {ForecastJoinsPerSecond} ForecastStatusPerSecond {ForecastStatusPerSecond} ForecastHoldsPerSecond {ForecastHoldsPerSecond} ModelVersion {ModelVersion}",
+                                        policy.EventSessionId, forecastAt, windows.Previous.Joins, windows.Latest.Joins,
+                                        windows.Previous.StatusReads, windows.Latest.StatusReads,
+                                        windows.Previous.Holds, windows.Latest.Holds, oneMinute.JoinsPerSecond,
+                                        oneMinute.StatusReadsPerSecond, oneMinute.HoldsPerSecond, oneMinute.ModelVersion);
+                                    lastForecastLog[policy.EventSessionId] = forecastAt;
+                                }
                                 bool risk = ForecastAlertRules.IsHighTraffic(windows.Previous,
                                     windows.Latest, oneMinute, predictiveOptions.Value.MinimumObservedJoins,
                                     predictiveOptions.Value.AlertJoinsPerSecond);
