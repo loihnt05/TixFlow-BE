@@ -39,6 +39,12 @@ public sealed class WaitingRoomController(IServiceScopeFactory scopes, ILogger<W
         "Shadow advisory sum of recommended grant rates; not applied to admission.");
     private static readonly Counter ForecastFailures = Metrics.CreateCounter("tixflow_waiting_room_forecast_failures_total",
         "Shadow forecast failures, including unavailable telemetry.");
+    private static readonly Gauge ForecastJoinError = Metrics.CreateGauge(
+        "tixflow_waiting_room_forecast_join_absolute_error_per_second",
+        "Largest evaluated one-minute join-rate absolute error across active sales on this replica.");
+    private static readonly Counter ForecastEvaluations = Metrics.CreateCounter(
+        "tixflow_waiting_room_forecast_evaluations_total",
+        "One-minute shadow forecasts compared with observed join traffic.");
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -90,6 +96,7 @@ public sealed class WaitingRoomController(IServiceScopeFactory scopes, ILogger<W
                     ForecastJoins.Set(0);
                     ForecastAlerts.Set(0);
                     ForecastRecommendedBudget.Set(0);
+                    ForecastJoinError.Set(0);
                 }
                 if (policies.Count > 0)
                 {
