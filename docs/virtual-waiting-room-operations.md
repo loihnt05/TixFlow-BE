@@ -58,4 +58,10 @@ Giới hạn join/status ở Redis mặc định hoạt động không cần Tur
 
 ## Điều kiện bật cho khách thật
 
+### Thử dự báo lưu lượng ở chế độ Shadow
+
+Trên staging, đặt `WaitingRoom:Predictive:ShadowEnabled=true` (biến môi trường `WaitingRoom__Predictive__ShadowEnabled=true`) và khởi động lại API. `AlertJoinsPerSecond` mặc định 100 và `MinimumObservedJoins` mặc định 10 là giá trị thử, cần hiệu chỉnh và khóa theo workload trước campaign. Redis giữ các bộ đếm tổng hợp 90 giây; không chứa danh tính khách. Theo dõi `tixflow_waiting_room_forecast_joins_per_second`, `tixflow_waiting_room_forecast_alert_policies` và `tixflow_waiting_room_forecast_failures_total`. Alert Prometheus `WaitingRoomForecastHighTraffic` và `WaitingRoomForecastUnavailable` chỉ báo quan sát; không đổi budget hay policy. Log cảnh báo chứa session ID khi vượt ngưỡng hai lần tính liên tiếp.
+
+Nếu dự báo lỗi hoặc tăng độ trễ join/status/Hold, đặt `ShadowEnabled=false` và khởi động lại API. Admission thích ứng hiện tại tiếp tục quyết định cấp lượt. Bản này là baseline thống kê, chưa có model AI được huấn luyện; xem [spec và các cổng nghiệm thu](ai-predictive-admission-spec.md).
+
 Chỉ chuyển policy production sang `Active` sau khi tập validation độc lập trên tài nguyên tương đương production đạt mọi ngưỡng tính đúng và độ trễ. Benchmark local không thay thế thử nghiệm soak dài, lỗi mạng, failover Redis và diễn tập rollback trong môi trường triển khai thực tế.
