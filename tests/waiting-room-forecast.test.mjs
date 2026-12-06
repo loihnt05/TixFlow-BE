@@ -24,3 +24,10 @@ test('does not report accuracy without future observations', () => {
   assert.equal(result.pairedOneMinute, 0);
   assert.equal(result.metrics.joins.maeRps, null);
 });
+
+test('rejects mixed versions in one evaluation', () => {
+  assert.throws(() => evaluate([
+    { ...base, WindowEndUtc: '2026-12-06T00:00:00Z' },
+    { ...base, ModelVersion: 'candidate-v2', WindowEndUtc: '2026-12-06T00:01:00Z' },
+  ]), /one model version/);
+});
