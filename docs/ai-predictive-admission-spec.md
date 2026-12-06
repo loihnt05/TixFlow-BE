@@ -37,3 +37,9 @@ Thông báo cho operator khi dự báo vượt ngưỡng đã cấu hình trong 
 5. **Cổng triển khai:** giải quyết các gate độ trễ Phase 09 đang fail trước khi quy công cải thiện cho AI. Production chỉ bật theo từng suất diễn, có operator theo dõi, canary và rollback; không suy kết quả local thành SLA production.
 
 Không chọn model hoặc ngưỡng chất lượng cố định trước khi có dataset baseline. Ưu tiên mô hình chuỗi thời gian nhỏ, có thể tái lập và chạy cục bộ; lựa chọn model cuối cùng phải dựa trên kết quả dự báo, độ trễ và chi phí đo được.
+
+## Tiến độ hiện thực ban đầu
+
+Đã thêm bộ đếm tổng hợp join/status/Hold theo suất diễn trong Redis, cửa sổ 60 giây, bộ dự báo xu hướng baseline cho 1/5/15 phút, metric Prometheus và cảnh báo high-traffic ở chế độ `ShadowEnabled`. Mặc định chế độ này tắt; bật bằng `WaitingRoom:Predictive:ShadowEnabled=true` trên môi trường thử nghiệm. Ngưỡng `AlertJoinsPerSecond` và `MinimumObservedJoins` cần chốt theo workload trước khi dùng cảnh báo để vận hành. Bộ đếm join là **số request join**, gồm cả reconnect, chưa phải số người duy nhất. Metric forecast hiện tổng hợp across active sales; log cảnh báo có `sessionId`.
+
+Đây là **baseline thống kê để lấy dữ liệu và đối chứng**, chưa phải model AI đã huấn luyện, chưa có đánh giá sai số dự báo, confidence, lịch sử forecast bền vững hoặc điều khiển grant tự động. Không bật `BoundedAuto` từ phần hiện thực này.
