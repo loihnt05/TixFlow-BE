@@ -11,14 +11,16 @@ export function createClient(baseUrl, token, evidence, fetcher = fetch) {
     if (key) headers['Idempotency-Key'] = key;
     if (version !== undefined) headers['X-Expected-Version'] = String(version);
     let response;
+    const startedAt = performance.now();
     try {
       response = await fetcher(url.origin + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body),
         redirect: 'error', signal: AbortSignal.timeout(15000) });
     } catch {
-      evidence.push({ method, path, error: 'NETWORK_OR_TIMEOUT' });
+      evidence.push({ method, path, error: 'NETWORK_OR_TIMEOUT', durationMs: Math.round(performance.now() - startedAt) });
       throw new Error(`Request failed: ${method} ${path}`);
     }
-    evidence.push({ method, path, status: response.status, passed: expected.includes(response.status) });
+    evidence.push({ method, path, status: response.status, passed: expected.includes(response.status),
+      durationMs: Math.round(performance.now() - startedAt) });
     if (!expected.includes(response.status)) throw new Error(`Unexpected HTTP ${response.status}: ${method} ${path}`);
     return response.status === 204 ? null : response.json();
   };
