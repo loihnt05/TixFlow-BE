@@ -156,7 +156,8 @@ public sealed class WaitingRoomController(IServiceScopeFactory scopes, ILogger<W
                                 worker!.AgeSeconds, worker.BrokerAvailable, worker.OldestPendingSeconds);
                             AdmissionAssessment assessment = AdmissionBudgetRules.Assess(signals);
                             int? predictiveCap = null;
-                            if (predictiveOptions.Value.BoundedAutoEnabled)
+                            if (predictiveOptions.Value.BoundedAutoEnabled
+                                && predictiveOptions.Value.CanarySessionIds.Contains(policy.EventSessionId))
                             {
                                 try
                                 {
