@@ -93,6 +93,19 @@ public sealed class PredictiveAdmissionTests
     }
 
     [Fact]
+    public void Trained_model_rejects_wrong_checksum()
+    {
+        string path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, "{}");
+            Assert.Throws<InvalidDataException>(() => new LinearTrafficForecaster(path,
+                new string('0', 64)));
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
     public void Advisory_caps_grants_only_when_forecast_hold_pressure_is_high()
     {
         var low = new TrafficForecast(60, 100, 200, 3, "test");
