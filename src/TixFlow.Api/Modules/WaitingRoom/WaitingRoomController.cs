@@ -34,6 +34,8 @@ public sealed class WaitingRoomController(IServiceScopeFactory scopes, ILogger<W
         "Shadow baseline forecast of joins per second across active policies at the one-minute horizon.");
     private static readonly Gauge ForecastAlerts = Metrics.CreateGauge("tixflow_waiting_room_forecast_alert_policies",
         "Number of active policies above the configured shadow join threshold.");
+    private static readonly Counter ForecastFailures = Metrics.CreateCounter("tixflow_waiting_room_forecast_failures_total",
+        "Shadow forecast failures, including unavailable telemetry.");
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -176,6 +178,7 @@ public sealed class WaitingRoomController(IServiceScopeFactory scopes, ILogger<W
                             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { throw; }
                             catch (Exception exception)
                             {
+                                ForecastFailures.Inc();
                                 logger.LogWarning("Shadow forecast unavailable after {FailureType}", exception.GetType().Name);
                             }
                         }
