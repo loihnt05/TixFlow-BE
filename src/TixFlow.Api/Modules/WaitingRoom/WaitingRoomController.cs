@@ -134,6 +134,7 @@ public sealed class WaitingRoomController(IServiceScopeFactory scopes, ILogger<W
                     }
                     double shadowJoins = 0;
                     int shadowAlerts = 0;
+                    int shadowRecommendedBudget = 0;
                     foreach (var policy in active)
                     {
                         if (sample == 0 && policy.AdaptiveEnabled)
@@ -169,15 +170,19 @@ public sealed class WaitingRoomController(IServiceScopeFactory scopes, ILogger<W
                                 var windows = await predictiveStore.ReadAsync(policy.EventSessionId, stoppingToken);
                                 TrafficForecast oneMinute = forecaster.Predict(windows.Previous, windows.Latest)[0];
                                 shadowJoins += oneMinute.JoinsPerSecond;
+                                ForecastRecommendation recommendation = ForecastRecommendationRules.Recommend(
+                                    policy.MaxGrantsPerSecond, oneMinute);
+                                shadowRecommendedBudget += recommendation.TargetGrantsPerSecond;
                                 DateTimeOffset forecastAt = DateTimeOffset.UtcNow;
                                 if (!lastForecastLog.TryGetValue(policy.EventSessionId, out DateTimeOffset lastLog)
                                     || forecastAt - lastLog >= TimeSpan.FromSeconds(30))
                                 {
-                                    logger.LogInformation("ShadowForecast SessionId {SessionId} WindowEndUtc {WindowEndUtc} PreviousJoins {PreviousJoins} LatestJoins {LatestJoins} PreviousStatus {PreviousStatus} LatestStatus {LatestStatus} PreviousHolds {PreviousHolds} LatestHolds {LatestHolds} ForecastJoinsPerSecond {ForecastJoinsPerSecond} ForecastStatusPerSecond {ForecastStatusPerSecond} ForecastHoldsPerSecond {ForecastHoldsPerSecond} ModelVersion {ModelVersion}",
+                                    logger.LogInformation("ShadowForecast SessionId {SessionId} WindowEndUtc {WindowEndUtc} PreviousJoins {PreviousJoins} LatestJoins {LatestJoins} PreviousStatus {PreviousStatus} LatestStatus {LatestStatus} PreviousHolds {PreviousHolds} LatestHolds {LatestHolds} ForecastJoinsPerSecond {ForecastJoinsPerSecond} ForecastStatusPerSecond {ForecastStatusPerSecond} ForecastHoldsPerSecond {ForecastHoldsPerSecond} ModelVersion {ModelVersion} RecommendedGrantsPerSecond {RecommendedGrantsPerSecond} RecommendationReason {RecommendationReason}",
                                         policy.EventSessionId, forecastAt, windows.Previous.Joins, windows.Latest.Joins,
                                         windows.Previous.StatusReads, windows.Latest.StatusReads,
                                         windows.Previous.Holds, windows.Latest.Holds, oneMinute.JoinsPerSecond,
-                                        oneMinute.StatusReadsPerSecond, oneMinute.HoldsPerSecond, oneMinute.ModelVersion);
+                                        oneMinute.StatusReadsPerSecond, oneMinute.HoldsPerSecond, oneMinute.ModelVersion,
+                                        recommendation.TargetGrantsPerSecond, recommendation.Reason);
                                     lastForecastLog[policy.EventSessionId] = forecastAt;
                                 }
                                 bool risk = ForecastAlertRules.IsHighTraffic(windows.Previous,
@@ -204,6 +209,7 @@ public sealed class WaitingRoomController(IServiceScopeFactory scopes, ILogger<W
                     {
                         ForecastJoins.Set(shadowJoins);
                         ForecastAlerts.Set(shadowAlerts);
+                        ForecastRecommendedBudget.Set(shadowRecommendedBudget);
                     }
                 }
                 if (++sample >= 20)
