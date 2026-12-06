@@ -45,3 +45,15 @@ Không chọn model hoặc ngưỡng chất lượng cố định trước khi c
 Khi Shadow bật, log `ShadowForecast` ghi tối đa một mẫu/30 giây/suất diễn/API replica với hai cửa sổ số đếm và dự báo một phút, không ghi subject/IP/token. Sau khi xuất log Serilog JSONL của **một** model version, chạy `node scripts/Evaluate-WaitingRoomForecast.mjs <log.jsonl>` để tính MAE và WAPE cho horizon một phút từ cửa sổ quan sát sau đó. Output có `pairedOneMinute`; nếu bằng 0 thì không kết luận chất lượng. Nhiều replica có thể ghi cùng suất diễn, nên báo cáo nghiệm thu phải khử trùng lặp theo replica và cửa sổ trước khi dùng làm số liệu chính thức. Công cụ này chưa chấm horizon 5/15 phút hoặc precision/recall cảnh báo.
 
 Đây là **baseline thống kê để lấy dữ liệu và đối chứng**, chưa phải model AI đã huấn luyện, chưa có đánh giá sai số dự báo, confidence, lịch sử forecast bền vững hoặc điều khiển grant tự động. Không bật `BoundedAuto` từ phần hiện thực này.
+
+### Huấn luyện model có giám sát
+
+Khi đã thu đủ log Shadow từ nhiều suất diễn và đã tách train/test theo `sessionId`, chạy:
+
+```bash
+node scripts/Train-WaitingRoomForecast.mjs train.jsonl test.jsonl model.json
+```
+
+Script khử mẫu trùng giữa replica theo cửa sổ 30 giây, yêu cầu tối thiểu 20 cửa sổ train và 5 cửa sổ test cho mỗi horizon, tính MAE trên tập test và MAE của baseline cùng tập. Không dùng cùng suất diễn cho train và test. Model là ridge regression với bốn đặc trưng cho từng loại tải/horizon; chưa phải bằng chứng có khả năng dự báo tốt. Chỉ dùng model khi kết quả test tốt hơn baseline trên workload đã khóa và được review. Đặt file model đã review trên máy chạy API, cấu hình `WaitingRoom:Predictive:ModelPath` cùng `ShadowEnabled=true`, rồi khởi động lại API. Khi `ModelPath` trống, API dùng baseline. Không commit log vận hành hoặc model chưa review vào Git.
+
+Việc bật model vẫn chỉ thay đổi dự báo và cảnh báo Shadow; không điều chỉnh grant. Cần bổ sung khoảng bất định, đánh giá cảnh báo, kiểm tra drift và đối chứng canary trước `Advisory`/`BoundedAuto`.
