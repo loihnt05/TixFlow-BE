@@ -109,12 +109,16 @@ public sealed class RedisAdmissionBudgetStore(IConnectionMultiplexer connection)
     }
 
     public async Task<AdmissionBudgetDecision> DecideAsync(Guid sessionId, int configuredRate,
-        AdmissionAssessment assessment, AdmissionSignals signals, CancellationToken ct)
+        AdmissionAssessment assessment, AdmissionSignals signals, CancellationToken ct,
+        int? predictiveCap = null)
     {
         if (configuredRate is < 1 or > 1000) throw new ArgumentOutOfRangeException(nameof(configuredRate));
+        int cap = predictiveCap ?? configuredRate;
+        if (cap < 1 || cap > configuredRate) throw new ArgumentOutOfRangeException(nameof(predictiveCap));
         string json = JsonSerializer.Serialize(signals, JsonOptions);
+        string reason = cap < configuredRate ? assessment.Reason + "|PREDICTIVE_CAP" : assessment.Reason;
         RedisResult result = await connection.GetDatabase().ScriptEvaluateAsync(DecideScript,
-            [Key(sessionId)], [configuredRate, assessment.Health.ToString(), assessment.Reason, json])
+            [Key(sessionId)], [configuredRate, assessment.Health.ToString(), reason, json, cap])
             .WaitAsync(ct);
         RedisResult[] values = (RedisResult[])result!;
         return new((int)(long)values[0], (int)(long)values[1],
