@@ -109,7 +109,16 @@ export function train(trainRows, testRows) {
       baselineMaeRps: testWindows.reduce((sum, row) => {
         const { x, y } = row.metrics[name];
         return sum + Math.abs(baselineRate(x, horizon) - y);
-      }, 0) / testWindows.length };
+      }, 0) / testWindows.length,
+      wape: (() => {
+        const actualSum = testWindows.reduce((sum, row) => sum + row.metrics[name].y, 0);
+        if (actualSum === 0) return null;
+        return testWindows.reduce((sum, row) => {
+          const { x, y } = row.metrics[name];
+          return sum + Math.abs(Math.max(0, x.reduce((value, feature, index) =>
+            value + feature * weights[index], 0)) - y);
+        }, 0) / actualSum;
+      })() };
     }
   }
   model.training = { sourceModelVersion: [...versions][0] ?? null,
