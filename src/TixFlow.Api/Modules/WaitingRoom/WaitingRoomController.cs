@@ -66,6 +66,15 @@ public sealed class WaitingRoomController(IServiceScopeFactory scopes, ILogger<W
                     .ToListAsync(stoppingToken);
                 var active = policies.Where(policy => policy.State == WaitingRoomPolicyState.Active
                     && policy.SaleOpen).ToArray();
+                if (sample == 0 && predictiveOptions.Value.ShadowEnabled)
+                {
+                    var activeIds = active.Select(policy => policy.EventSessionId).ToHashSet();
+                    foreach (Guid sessionId in alertStreak.Keys.Where(id => !activeIds.Contains(id)).ToArray())
+                    {
+                        alertStreak.Remove(sessionId);
+                        alerted.Remove(sessionId);
+                    }
+                }
                 ActivePolicies.Set(active.Length);
                 if (predictiveOptions.Value.ShadowEnabled && active.Length == 0)
                 {
