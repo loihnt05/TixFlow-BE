@@ -138,7 +138,9 @@ public static class WaitingRoomModule
     private static async Task<IResult> StatusAsync(Guid queueId, HttpContext context,
         IWaitingRoomStore store, AdmissionTokens tokens, WaitingRoomSaleStateCache saleState,
         TixFlowDbContext db, IWaitingRoomAbuseStore abuse,
-        IOptions<WaitingRoomAbuseOptions> abuseOptions, CancellationToken ct)
+        IOptions<WaitingRoomAbuseOptions> abuseOptions,
+        IOptions<PredictiveAdmissionOptions> predictiveOptions, PredictiveTrafficStore trafficStore,
+        CancellationToken ct)
     {
         if (queueId == Guid.Empty) return Problem(400, "QUEUE_ID_REQUIRED");
         if (abuseOptions.Value.Enabled && !await abuse.CheckStatusAsync(
@@ -153,6 +155,8 @@ public static class WaitingRoomModule
         QueueEntrySnapshot? entry = await store.GetAsync(queueId, context.User.FindFirst("sub")!.Value, ct);
         double redisMs = timer?.Elapsed.TotalMilliseconds ?? 0;
         if (entry is null) return Problem(404, "QUEUE_ENTRY_NOT_FOUND");
+        if (predictiveOptions.Value.ShadowEnabled)
+            await trafficStore.RecordStatusAsync(entry.EventSessionId, ct);
         timer?.Restart();
         if (entry.Status is "Waiting" or "Admitted")
         {
