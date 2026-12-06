@@ -144,10 +144,7 @@ public sealed class WaitingRoomController(IServiceScopeFactory scopes, ILogger<W
                             try
                             {
                                 var predictiveStore = scope.ServiceProvider.GetRequiredService<PredictiveTrafficStore>();
-                                AdmissionTrafficWindow holdTraffic = await budgets.ReadWindowAsync(
-                                    policy.EventSessionId, stoppingToken);
-                                var windows = await predictiveStore.ReadAsync(policy.EventSessionId,
-                                    holdTraffic.Requests, holdTraffic.Requests, stoppingToken);
+                                var windows = await predictiveStore.ReadAsync(policy.EventSessionId, stoppingToken);
                                 TrafficForecast oneMinute = forecaster.Predict(windows.Previous, windows.Latest)[0];
                                 shadowJoins += oneMinute.JoinsPerSecond;
                                 bool risk = windows.Previous.Joins + windows.Latest.Joins
