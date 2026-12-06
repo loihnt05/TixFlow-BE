@@ -8,7 +8,9 @@ export async function checkout(api, config, hold, state) {
   requireValue(order.status === 'PendingPayment' && order.totalAmount === hold.totalAmount &&
     order.currency === hold.currency, 'Checkout changed the hold amount or currency');
   const { data: replay } = await api(path, request);
-  requireValue(replay.id === order.id, 'Checkout replay created a different order');
+  requireValue(replay.id === order.id && replay.status === order.status &&
+    replay.totalAmount === order.totalAmount && replay.currency === order.currency,
+    'Checkout replay created a different order');
   const { data: persisted } = await api(`/api/v1/orders/${order.id}`);
   requireValue(persisted.id === order.id && persisted.totalAmount === order.totalAmount, 'Order readback differs from checkout');
   return order;
