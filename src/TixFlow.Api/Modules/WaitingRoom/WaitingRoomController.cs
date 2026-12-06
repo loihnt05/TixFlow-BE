@@ -161,9 +161,9 @@ public sealed class WaitingRoomController(IServiceScopeFactory scopes, ILogger<W
                                 var windows = await predictiveStore.ReadAsync(policy.EventSessionId, stoppingToken);
                                 TrafficForecast oneMinute = forecaster.Predict(windows.Previous, windows.Latest)[0];
                                 shadowJoins += oneMinute.JoinsPerSecond;
-                                bool risk = windows.Previous.Joins + windows.Latest.Joins
-                                    >= predictiveOptions.Value.MinimumObservedJoins
-                                    && oneMinute.JoinsPerSecond >= predictiveOptions.Value.AlertJoinsPerSecond;
+                                bool risk = ForecastAlertRules.IsHighTraffic(windows.Previous,
+                                    windows.Latest, oneMinute, predictiveOptions.Value.MinimumObservedJoins,
+                                    predictiveOptions.Value.AlertJoinsPerSecond);
                                 alertStreak[policy.EventSessionId] = risk
                                     ? alertStreak.GetValueOrDefault(policy.EventSessionId) + 1 : 0;
                                 if (risk) shadowAlerts++;
