@@ -132,4 +132,16 @@ public sealed class PredictiveAdmissionTests
         Assert.Equal(1, error.ActualJoinsPerSecond);
         Assert.Equal(1, error.AbsoluteErrorPerSecond);
     }
+
+    [Fact]
+    public void Bounded_auto_never_exceeds_policy_or_cuts_more_than_twenty_percent()
+    {
+        var forecast = new TrafficForecast(60, 100, 200, 50, "linear-v1-reviewed");
+        Assert.Equal(8, BoundedForecastAdmission.SelectCap(10, forecast, 30, 20, AdmissionHealth.Healthy));
+        Assert.Equal(10, BoundedForecastAdmission.SelectCap(10, forecast, 19, 20, AdmissionHealth.Healthy));
+        Assert.Equal(10, BoundedForecastAdmission.SelectCap(10, forecast, 30, 20, AdmissionHealth.Degraded));
+        Assert.Equal(10, BoundedForecastAdmission.SelectCap(10,
+            forecast with { ModelVersion = "baseline-trend-v1" }, 30, 20, AdmissionHealth.Healthy));
+        Assert.Equal(1, BoundedForecastAdmission.SelectCap(1, forecast, 30, 20, AdmissionHealth.Healthy));
+    }
 }
