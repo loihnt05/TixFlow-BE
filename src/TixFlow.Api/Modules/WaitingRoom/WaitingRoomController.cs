@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using System.Diagnostics;
 using StackExchange.Redis;
 using Prometheus;
@@ -11,7 +12,8 @@ using TixFlow.Infrastructure.Persistence;
 namespace TixFlow.Api.Modules.WaitingRoom;
 
 // Every API replica may run this loop. Redis enforces the shared per-second budget.
-public sealed class WaitingRoomController(IServiceScopeFactory scopes, ILogger<WaitingRoomController> logger)
+public sealed class WaitingRoomController(IServiceScopeFactory scopes, ILogger<WaitingRoomController> logger,
+    IOptions<PredictiveAdmissionOptions> predictiveOptions, ITrafficForecaster forecaster)
     : BackgroundService
 {
     private static readonly Gauge QueueDepth = Metrics.CreateGauge("tixflow_waiting_room_queue_depth",
@@ -28,6 +30,10 @@ public sealed class WaitingRoomController(IServiceScopeFactory scopes, ILogger<W
         "Unix time of the last successful waiting room controller loop.");
     private static readonly Counter Failures = Metrics.CreateCounter("tixflow_waiting_room_controller_failures_total",
         "Waiting room controller loop failures.");
+    private static readonly Gauge ForecastJoins = Metrics.CreateGauge("tixflow_waiting_room_forecast_joins_per_second",
+        "Shadow baseline forecast of joins per second across active policies at the one-minute horizon.");
+    private static readonly Gauge ForecastAlerts = Metrics.CreateGauge("tixflow_waiting_room_forecast_alert_policies",
+        "Number of active policies above the configured shadow join threshold.");
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
