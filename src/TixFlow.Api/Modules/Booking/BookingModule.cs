@@ -59,6 +59,8 @@ public static class BookingModule
         IServiceProvider services,
         IOptions<BookingOptions> options,
         IAdmissionBudgetStore budgets,
+        IOptions<PredictiveAdmissionOptions> predictiveOptions,
+        PredictiveTrafficStore predictiveTraffic,
         CancellationToken cancellationToken)
     {
         var timer = Stopwatch.StartNew();
@@ -82,6 +84,11 @@ public static class BookingModule
             {
                 services.GetRequiredService<ILoggerFactory>().CreateLogger("TixFlow.WaitingRoom")
                     .LogWarning("Admission telemetry unavailable for session {SessionId}", request.EventSessionId);
+            }
+            if (predictiveOptions.Value.ShadowEnabled)
+            {
+                using var sampleTimeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(200));
+                await predictiveTraffic.RecordHoldAsync(request.EventSessionId, sampleTimeout.Token);
             }
         }
     }
