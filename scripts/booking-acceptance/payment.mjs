@@ -19,6 +19,9 @@ export async function pay(api, config, order, state) {
     terminal.data.status === (outcome === 'Succeeded' ? 'Succeeded' : 'Failed'),
     'Unexpected payment outcome');
   const { data: updated } = await api(`/api/v1/orders/${order.id}`);
-  requireValue(outcome === 'Succeeded' ? updated.status === 'Paid' : updated.status !== 'Paid', 'Order state contradicts payment');
+  requireValue(updated.id === order.id && updated.totalAmount === order.totalAmount &&
+    updated.currency === order.currency &&
+    (outcome === 'Succeeded' ? updated.status === 'Paid' : updated.status !== 'Paid'),
+    'Order state contradicts payment');
   return updated;
 }
