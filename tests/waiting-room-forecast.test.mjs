@@ -31,3 +31,13 @@ test('rejects mixed versions in one evaluation', () => {
     { ...base, ModelVersion: 'candidate-v2', WindowEndUtc: '2026-12-06T00:01:00Z' },
   ]), /one model version/);
 });
+
+test('reports missed high-traffic windows separately from accuracy', () => {
+  const first = { ...base, WindowEndUtc: '2026-12-06T00:00:00Z', ForecastJoinsPerSecond: .5 };
+  const future = { ...base, WindowEndUtc: '2026-12-06T00:01:00Z',
+    PreviousJoins: 60, LatestJoins: 60 };
+  const result = evaluate([first, future], 1);
+  assert.equal(result.alert.falseNegative, 1);
+  assert.equal(result.alert.recall, 0);
+  assert.equal(result.alert.precision, null);
+});
