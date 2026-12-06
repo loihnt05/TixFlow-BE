@@ -1,0 +1,47 @@
+using System.Text.Json;
+
+namespace TixFlow.Application.WaitingRoom;
+
+public sealed class LinearTrafficForecaster : ITrafficForecaster
+{
+    private readonly ForecastModel model;
+
+    public LinearTrafficForecaster(string path)
+    {
+        model = JsonSerializer.Deserialize<ForecastModel>(File.ReadAllText(path),
+            new JsonSerializerOptions(JsonSerializerDefaults.Web))
+            ?? throw new InvalidDataException("Forecast model is empty.");
+        if (string.IsNullOrWhiteSpace(model.Version) || model.Horizons is null
+            || !new[] { 60, 300, 900 }.All(model.Horizons.ContainsKey)
+            || model.Horizons.Values.Any(weights => !Valid(weights.Joins)
+                || !Valid(weights.StatusReads) || !Valid(weights.Holds)))
+            throw new InvalidDataException("Forecast model has invalid weights or horizons.");
+    }
+
+    private static bool Valid(double[]? weights) => weights is { Length: 4 }
+        && weights.All(double.IsFinite);
+
+    public IReadOnlyList<TrafficForecast> Predict(TrafficCounts previous30Seconds, TrafficCounts latest30Seconds)
+    {
+        static double PredictRate(double[] weights, int previous, int latest)
+        {
+            double oldRate = Math.Max(0, previous) / 30d;
+            double recentRate = Math.Max(0, latest) / 30d;
+            return Math.Round(Math.Max(0, weights[0] + weights[1] * oldRate
+                + weights[2] * recentRate + weights[3] * (recentRate - oldRate)), 3);
+        }
+
+        return new[] { 60, 300, 900 }.Select(horizon =>
+        {
+            ForecastWeights weights = model.Horizons[horizon];
+            return new TrafficForecast(horizon,
+                PredictRate(weights.Joins, previous30Seconds.Joins, latest30Seconds.Joins),
+                PredictRate(weights.StatusReads, previous30Seconds.StatusReads, latest30Seconds.StatusReads),
+                PredictRate(weights.Holds, previous30Seconds.Holds, latest30Seconds.Holds),
+                model.Version);
+        }).ToArray();
+    }
+
+    public sealed record ForecastModel(string Version, Dictionary<int, ForecastWeights> Horizons);
+    public sealed record ForecastWeights(double[] Joins, double[] StatusReads, double[] Holds);
+}
