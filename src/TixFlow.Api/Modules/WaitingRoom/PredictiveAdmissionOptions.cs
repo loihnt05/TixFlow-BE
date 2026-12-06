@@ -4,6 +4,7 @@ public sealed class PredictiveAdmissionOptions
 {
     public bool ShadowEnabled { get; set; }
     public bool BoundedAutoEnabled { get; set; }
+    public Guid[] CanarySessionIds { get; set; } = [];
     public int MinimumObservedHolds { get; set; } = 20;
     public string? ModelPath { get; set; }
     public string? ModelSha256 { get; set; }
