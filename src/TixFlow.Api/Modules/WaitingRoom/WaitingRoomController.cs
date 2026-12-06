@@ -67,6 +67,11 @@ public sealed class WaitingRoomController(IServiceScopeFactory scopes, ILogger<W
                 var active = policies.Where(policy => policy.State == WaitingRoomPolicyState.Active
                     && policy.SaleOpen).ToArray();
                 ActivePolicies.Set(active.Length);
+                if (predictiveOptions.Value.ShadowEnabled && active.Length == 0)
+                {
+                    ForecastJoins.Set(0);
+                    ForecastAlerts.Set(0);
+                }
                 if (policies.Count > 0)
                 {
                     var store = scope.ServiceProvider.GetRequiredService<IWaitingRoomStore>();
