@@ -10,7 +10,12 @@ public sealed record AdmissionTrafficWindow(int Requests, int HoldLatencySamples
 }
 
 public sealed record AdmissionSignals(AdmissionTrafficWindow Traffic, double DbLatencyMs,
-    double? WorkerAgeSeconds, bool BrokerAvailable, double OldestPendingSeconds);
+    double? WorkerAgeSeconds, bool BrokerAvailable, double OldestPendingSeconds)
+{
+    public int? PredictiveCap { get; init; }
+    public string? ForecastModelVersion { get; init; }
+    public double? ForecastHoldsPerSecond { get; init; }
+}
 
 public sealed record AdmissionAssessment(AdmissionHealth Health, string Reason);
 
