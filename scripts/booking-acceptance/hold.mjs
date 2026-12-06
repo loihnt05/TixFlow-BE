@@ -7,7 +7,8 @@ export async function createHold(api, config, state) {
   const { data: hold } = await api('/api/v1/holds', request);
   state.holdId = hold.id;
   requireValue(hold.status === 'Active' && hold.eventSessionId === config.sessionId &&
-    Date.parse(hold.expiresAtUtc) > Date.now(), 'Hold is not active for the selected session');
+    Number.isFinite(Date.parse(hold.expiresAtUtc)) && Date.parse(hold.expiresAtUtc) > Date.now(),
+    'Hold is not active for the selected session');
   requireValue(hold.items?.length === 1 && hold.items[0].ticketTypeId === config.ticketTypeId &&
     hold.items[0].quantity === 1, 'Hold selection differs from request');
   const { data: replay } = await api('/api/v1/holds', request);
