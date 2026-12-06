@@ -55,8 +55,13 @@ builder.Services.AddOptions<TurnstileOptions>()
         "Turnstile requires a site key and secret when enabled.").ValidateOnStart();
 builder.Services.AddSingleton<WaitingRoomSaleStateCache>();
 builder.Services.AddSingleton<PredictiveTrafficStore>();
-builder.Services.AddSingleton<TixFlow.Application.WaitingRoom.ITrafficForecaster,
-    TixFlow.Application.WaitingRoom.BaselineTrafficForecaster>();
+builder.Services.AddSingleton<TixFlow.Application.WaitingRoom.ITrafficForecaster>(services =>
+{
+    var options = services.GetRequiredService<Microsoft.Extensions.Options.IOptions<PredictiveAdmissionOptions>>().Value;
+    return options.ShadowEnabled && !string.IsNullOrWhiteSpace(options.ModelPath)
+        ? new TixFlow.Application.WaitingRoom.LinearTrafficForecaster(options.ModelPath)
+        : new TixFlow.Application.WaitingRoom.BaselineTrafficForecaster();
+});
 builder.Services.AddOptions<PredictiveAdmissionOptions>()
     .Bind(builder.Configuration.GetSection("WaitingRoom:Predictive"))
     .Validate(value => value.AlertJoinsPerSecond is >= 1 and <= 100000
