@@ -46,3 +46,8 @@ groups:
         for: 2m
         labels: {severity: warning}
         annotations: {summary: 'At least one adaptive waiting room has stopped admission'}
+      - alert: WaitingRoomForecastHighTraffic
+        expr: max(tixflow_waiting_room_forecast_alert_policies{job="api"}) > 0
+        for: 15s
+        labels: {severity: warning}
+        annotations: {summary: 'Shadow forecast predicts high waiting room join traffic'}
