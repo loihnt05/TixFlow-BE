@@ -50,6 +50,8 @@ public sealed class PredictiveAdmissionTests
         Assert.True(ForecastAlertRules.IsHighTraffic(previous, latest with { Joins = 6 }, high, 10, 100));
         Assert.False(ForecastAlertRules.IsHighTraffic(previous, latest with { Joins = 6 },
             high with { HorizonSeconds = 300 }, 10, 100));
+        Assert.False(ForecastAlertRules.IsHighTraffic(previous, latest with { Joins = 6 },
+            high with { JoinsPerSecond = double.NaN }, 10, 100));
     }
 
     [Fact]
