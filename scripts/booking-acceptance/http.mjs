@@ -4,7 +4,8 @@ export function createClient(baseUrl, token, evidence, fetcher = fetch) {
       url.username || url.password || url.search || url.hash || url.pathname !== '/') throw new Error('Invalid API origin');
   if (!token) throw new Error('Missing test access token');
   return async function request(path, { method = 'GET', body, key, version, expected = [200] } = {}) {
-    if (!path.startsWith('/api/v1/') || path.includes('://')) throw new Error('Invalid API path');
+    if (!path.startsWith('/api/v1/') || path.includes('://') || /[\\#]|%2e|%2f|%5c/i.test(path))
+      throw new Error('Invalid API path');
     const headers = { Authorization: `Bearer ${token}` };
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     if (key) headers['Idempotency-Key'] = key;
