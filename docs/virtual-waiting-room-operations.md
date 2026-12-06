@@ -64,6 +64,8 @@ Trên staging, đặt `WaitingRoom:Predictive:ShadowEnabled=true` (biến môi t
 
 Nếu dự báo lỗi hoặc tăng độ trễ join/status/Hold, đặt `ShadowEnabled=false` và khởi động lại API. Admission thích ứng hiện tại tiếp tục quyết định cấp lượt. Bản này là baseline thống kê, chưa có model AI được huấn luyện; xem [spec và các cổng nghiệm thu](ai-predictive-admission-spec.md).
 
+`tixflow_waiting_room_forecast_evaluations_total` đếm mẫu dự báo đã so với một phút tiếp theo; `tixflow_waiting_room_forecast_join_absolute_error_per_second` là sai số lớn nhất trong vòng controller gần nhất, có thể về 0 giữa hai lần đánh giá. Dùng log `ShadowForecastError` hoặc bộ đánh giá offline để tổng hợp MAE theo thời gian; không lấy một giá trị gauge tức thời làm chất lượng model.
+
 Khi có model đã huấn luyện và qua đánh giá riêng, mount file JSON chỉ đọc vào **mọi** API replica và đặt `WaitingRoom__Predictive__ModelPath` cùng một đường dẫn ở mỗi replica. API kiểm tra version, ba horizon và hệ số khi khởi tạo forecaster; file thiếu/sai khiến dịch vụ không khởi động chế độ dự báo. Ghi hash model và image digest trong biên bản canary. Gỡ `ModelPath` để quay lại baseline Shadow; tắt `ShadowEnabled` để ngừng lấy mẫu. Không đổi grant rate từ model ở phiên bản này.
 
 Chỉ chuyển policy production sang `Active` sau khi tập validation độc lập trên tài nguyên tương đương production đạt mọi ngưỡng tính đúng và độ trễ. Benchmark local không thay thế thử nghiệm soak dài, lỗi mạng, failover Redis và diễn tập rollback trong môi trường triển khai thực tế.
