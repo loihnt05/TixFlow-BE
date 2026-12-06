@@ -46,6 +46,7 @@ public sealed class WaitingRoomController(IServiceScopeFactory scopes, ILogger<W
         var alertStreak = new Dictionary<Guid, int>();
         var alerted = new HashSet<Guid>();
         var lastForecastLog = new Dictionary<Guid, DateTimeOffset>();
+        var pendingForecasts = new Dictionary<Guid, Queue<(DateTimeOffset At, TrafficForecast Forecast)>>();
         DateTimeOffset nextDecisionCleanup = DateTimeOffset.MinValue;
         while (!stoppingToken.IsCancellationRequested)
         {
@@ -80,6 +81,7 @@ public sealed class WaitingRoomController(IServiceScopeFactory scopes, ILogger<W
                         alertStreak.Remove(sessionId);
                         alerted.Remove(sessionId);
                         lastForecastLog.Remove(sessionId);
+                        pendingForecasts.Remove(sessionId);
                     }
                 }
                 ActivePolicies.Set(active.Length);
