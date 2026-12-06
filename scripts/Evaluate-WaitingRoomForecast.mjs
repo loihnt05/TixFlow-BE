@@ -56,8 +56,8 @@ export function evaluate(rows, alertJoinsPerSecond = 100) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  if (!process.argv[2]) throw new Error('Usage: node scripts/Evaluate-WaitingRoomForecast.mjs <serilog-jsonl>');
+  if (!process.argv[2]) throw new Error('Usage: node scripts/Evaluate-WaitingRoomForecast.mjs <serilog-jsonl> [alert-joins-per-second]');
   const lines = (await readFile(process.argv[2], 'utf8')).split(/\r?\n/).filter(Boolean);
   const rows = lines.map(line => JSON.parse(line));
-  console.log(JSON.stringify(evaluate(rows), null, 2));
+  console.log(JSON.stringify(evaluate(rows, process.argv[3] ? Number(process.argv[3]) : 100), null, 2));
 }
