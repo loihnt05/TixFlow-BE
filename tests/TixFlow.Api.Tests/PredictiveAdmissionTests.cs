@@ -51,4 +51,26 @@ public sealed class PredictiveAdmissionTests
         Assert.False(ForecastAlertRules.IsHighTraffic(previous, latest with { Joins = 6 },
             high with { HorizonSeconds = 300 }, 10, 100));
     }
+
+    [Fact]
+    public void Trained_model_loads_all_horizons_and_keeps_rates_nonnegative()
+    {
+        string path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, """
+                {"version":"linear-test","horizons":{
+                  "60":{"joins":[0,0,1,0],"statusReads":[0,0,1,0],"holds":[0,0,1,0]},
+                  "300":{"joins":[0,0,1,0],"statusReads":[0,0,1,0],"holds":[0,0,1,0]},
+                  "900":{"joins":[0,0,1,0],"statusReads":[0,0,1,0],"holds":[0,0,1,0]}}
+                }
+                """);
+            ITrafficForecaster trained = new LinearTrafficForecaster(path);
+            var result = trained.Predict(new(30, 30, 3), new(60, 60, 6));
+            Assert.Equal(3, result.Count);
+            Assert.Equal(2, result[0].JoinsPerSecond);
+            Assert.All(result, item => Assert.Equal("linear-test", item.ModelVersion));
+        }
+        finally { File.Delete(path); }
+    }
 }
