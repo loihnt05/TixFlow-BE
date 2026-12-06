@@ -42,6 +42,12 @@ Chạy k6 với cùng dữ liệu và hạ tầng cho hai cấu hình Waiting Ro
 
 **Tiêu chí nghiệm thu:** báo cáo tái lập được, không vượt capacity, không oversell, FIFO đúng theo chính sách, không bypass lúc Redis lỗi, độ trễ đạt ngưỡng đã khóa. Trạng thái: **ba cặp 5.000 join/1.000 admission đạt tính đúng nhưng không đạt gate độ trễ**: một Active status p95 619 ms >500 ms và một Active join p95 38,61 s >30 s. Soak 30 phút đạt riêng các gate tính đúng và độ trễ; network fault và rollout còn mở. Không bật policy production từ kết quả local này. [Báo cáo smoke](reports/waiting-room-phase09-20261202.md) và [báo cáo quy mô đích](reports/waiting-room-phase09-scale-20261203.md) ghi số liệu, artifact và giới hạn.
 
+## WR Phase 14 — AI dự báo tải và đề xuất admission
+
+Theo [đặc tả AI dự báo](ai-predictive-admission-spec.md), bổ sung dự báo join/status/Hold theo suất diễn ở các horizon 1, 5 và 15 phút, cảnh báo sớm và đề xuất `targetGrantsPerSecond`. Controller hiện tại vẫn áp dụng giới hạn capacity, tín hiệu sức khỏe, hysteresis và fail-closed trước khi cấp lượt. Thực hiện theo thứ tự dataset/baseline → dự báo ngoại tuyến → Shadow → Advisory → BoundedAuto; mặc định production tắt.
+
+**Tiêu chí nghiệm thu:** dự báo và cảnh báo được so với baseline trên dữ liệu tách theo thời gian; có raw evidence cho cảnh báo giả/bỏ sót, lead time và lỗi dự báo. Đối chứng cùng workload với admission thích ứng hiện tại phải đạt SLO, FIFO, `activeUsers ≤ capacity`, `oversold=0`, fallback khi model/metric lỗi và rollback khi canary lỗi. **Trạng thái: mới ở mức spec/plan, chưa có model hoặc cơ chế điều khiển AI trong mã.**
+
 ## Hướng mở rộng sau nghiệm thu
 
 Randomized pre-queue, SSE/WebSocket và Redis Pub/Sub là lựa chọn sản phẩm, không phải điều kiện để FIFO polling hiện tại hoạt động. Chỉ triển khai khi có yêu cầu công bằng trước giờ mở bán hoặc phép đo chứng minh polling không đáp ứng được tải mục tiêu.
