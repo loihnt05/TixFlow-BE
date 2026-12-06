@@ -26,6 +26,8 @@ export function evaluate(rows, alertJoinsPerSecond = 100) {
   let truePositive = 0;
   let falsePositive = 0;
   let falseNegative = 0;
+  let recommendationsBelowApplied = 0;
+  let recommendationSamples = 0;
   for (const sample of unique) {
     const future = unique.find(row => row.SessionId === sample.SessionId
       && row.ModelVersion === sample.ModelVersion
@@ -39,6 +41,13 @@ export function evaluate(rows, alertJoinsPerSecond = 100) {
     if (points.some(point => !Number.isFinite(point.predicted) || !Number.isFinite(point.actual)
         || point.predicted < 0 || point.actual < 0)) continue;
     paired++;
+    const recommended = Number(sample.RecommendedGrantsPerSecond);
+    const applied = Number(sample.AppliedGrantsPerSecond);
+    if (Number.isFinite(recommended) && Number.isFinite(applied)
+        && recommended >= 0 && applied >= 0) {
+      recommendationSamples++;
+      if (recommended < applied) recommendationsBelowApplied++;
+    }
     const predictedHigh = points[0].predicted >= alertJoinsPerSecond;
     const actualHigh = points[0].actual >= alertJoinsPerSecond;
     if (predictedHigh && actualHigh) truePositive++;
@@ -59,7 +68,8 @@ export function evaluate(rows, alertJoinsPerSecond = 100) {
     pairedOneMinute: paired, metrics,
     alert: { thresholdJoinsPerSecond: alertJoinsPerSecond, truePositive, falsePositive, falseNegative,
       precision: truePositive + falsePositive > 0 ? truePositive / (truePositive + falsePositive) : null,
-      recall: truePositive + falseNegative > 0 ? truePositive / (truePositive + falseNegative) : null } };
+      recall: truePositive + falseNegative > 0 ? truePositive / (truePositive + falseNegative) : null },
+    advisory: { pairedSamples: recommendationSamples, recommendationsBelowApplied } };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
