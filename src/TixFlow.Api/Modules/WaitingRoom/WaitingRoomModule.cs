@@ -64,6 +64,7 @@ public static class WaitingRoomModule
         TixFlowDbContext db, IServiceProvider services, IWaitingRoomAbuseStore abuse,
         IAdmissionBudgetStore budgets, ITurnstileVerifier verifier,
         IOptions<WaitingRoomAbuseOptions> abuseOptions, IOptions<TurnstileOptions> turnstile,
+        IOptions<PredictiveAdmissionOptions> predictiveOptions, PredictiveTrafficStore trafficStore,
         CancellationToken ct)
     {
         if (request.EventSessionId == Guid.Empty)
@@ -123,6 +124,8 @@ public static class WaitingRoomModule
         IWaitingRoomStore store = services.GetRequiredService<IWaitingRoomStore>();
         timer?.Restart();
         QueueEntrySnapshot entry = await store.JoinAsync(request.EventSessionId, subject, ct);
+        if (predictiveOptions.Value.ShadowEnabled)
+            await trafficStore.RecordJoinAsync(request.EventSessionId, ct);
         if (measure)
             context.RequestServices.GetRequiredService<ILoggerFactory>()
                 .CreateLogger("TixFlow.WaitingRoom.Diagnostics")
