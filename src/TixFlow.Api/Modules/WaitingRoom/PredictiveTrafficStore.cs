@@ -39,7 +39,7 @@ public sealed class PredictiveTrafficStore(IConnectionMultiplexer connection,
             await connection.GetDatabase().ScriptEvaluateAsync(RecordScript, [], [sessionId.ToString("D"), kind])
                 .WaitAsync(ct);
         }
-        catch (Exception exception) when (exception is RedisException or TimeoutException)
+        catch (Exception exception) when (exception is RedisException or TimeoutException or OperationCanceledException)
         {
             logger.LogWarning("Predictive traffic sample dropped after {FailureType}", exception.GetType().Name);
         }
