@@ -3,7 +3,9 @@ import { pathToFileURL } from 'node:url';
 
 const fields = ['Joins', 'Status', 'Holds'];
 
-export function evaluate(rows) {
+export function evaluate(rows, alertJoinsPerSecond = 100) {
+  if (!Number.isFinite(alertJoinsPerSecond) || alertJoinsPerSecond <= 0)
+    throw new Error('Alert threshold must be positive');
   const samples = rows.map(row => row.Properties ?? row)
     .filter(row => row.SessionId && row.WindowEndUtc && row.ModelVersion)
     .map(row => ({ ...row, at: Date.parse(row.WindowEndUtc) }))
@@ -14,6 +16,9 @@ export function evaluate(rows) {
   const errors = Object.fromEntries(fields.map(field => [field, []]));
   const actuals = Object.fromEntries(fields.map(field => [field, []]));
   let paired = 0;
+  let truePositive = 0;
+  let falsePositive = 0;
+  let falseNegative = 0;
   for (const sample of samples) {
     const future = samples.find(row => row.SessionId === sample.SessionId
       && row.ModelVersion === sample.ModelVersion
@@ -27,6 +32,11 @@ export function evaluate(rows) {
     if (points.some(point => !Number.isFinite(point.predicted) || !Number.isFinite(point.actual)
         || point.predicted < 0 || point.actual < 0)) continue;
     paired++;
+    const predictedHigh = points[0].predicted >= alertJoinsPerSecond;
+    const actualHigh = points[0].actual >= alertJoinsPerSecond;
+    if (predictedHigh && actualHigh) truePositive++;
+    else if (predictedHigh) falsePositive++;
+    else if (actualHigh) falseNegative++;
     for (const { field, predicted, actual } of points) {
       errors[field].push(Math.abs(predicted - actual));
       actuals[field].push(actual);
@@ -39,7 +49,10 @@ export function evaluate(rows) {
       wape: actualSum > 0 ? absoluteError / actualSum : null }];
   }));
   return { modelVersion: samples[0]?.ModelVersion ?? null, samples: samples.length,
-    pairedOneMinute: paired, metrics };
+    pairedOneMinute: paired, metrics,
+    alert: { thresholdJoinsPerSecond: alertJoinsPerSecond, truePositive, falsePositive, falseNegative,
+      precision: truePositive + falsePositive > 0 ? truePositive / (truePositive + falsePositive) : null,
+      recall: truePositive + falseNegative > 0 ? truePositive / (truePositive + falseNegative) : null } };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
