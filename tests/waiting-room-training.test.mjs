@@ -44,6 +44,13 @@ test('training needs more than one sale on each side', () => {
     { SessionId: '', ModelVersion: 'baseline-v1' }], samples('test', 50)), /three training sales/);
 });
 
+test('short held-out sale cannot satisfy a long-horizon gate', () => {
+  assert.throws(() => train(
+    ['train-a', 'train-b', 'train-c'].flatMap(id => samples(id, 70)),
+    [...samples('test-a', 50), ...samples('test-b', 3)]),
+  /Insufficient complete sales for 300s/);
+});
+
 test('duplicate replica samples do not multiply training examples', () => {
   const rows = samples('sale', 4);
   assert.equal(trainingRows([...rows, { ...rows[1], WindowEndUtc: '2026-12-06T00:00:31Z' }], 60).length, 2);
