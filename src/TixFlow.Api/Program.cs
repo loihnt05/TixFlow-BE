@@ -54,6 +54,14 @@ builder.Services.AddOptions<TurnstileOptions>()
         && !string.IsNullOrWhiteSpace(value.Secret)),
         "Turnstile requires a site key and secret when enabled.").ValidateOnStart();
 builder.Services.AddSingleton<WaitingRoomSaleStateCache>();
+builder.Services.AddSingleton<PredictiveTrafficStore>();
+builder.Services.AddSingleton<TixFlow.Application.WaitingRoom.ITrafficForecaster,
+    TixFlow.Application.WaitingRoom.BaselineTrafficForecaster>();
+builder.Services.AddOptions<PredictiveAdmissionOptions>()
+    .Bind(builder.Configuration.GetSection("WaitingRoom:Predictive"))
+    .Validate(value => value.AlertJoinsPerSecond is >= 1 and <= 100000
+        && value.MinimumObservedJoins is >= 1 and <= 100000,
+        "Predictive waiting room thresholds are out of range.").ValidateOnStart();
 builder.Services.AddHostedService<WaitingRoomController>();
 builder.Services.AddHostedService<MockPaymentSimulator>();
 builder.Services.AddSingleton(TimeProvider.System);
