@@ -49,3 +49,12 @@ test('counts duplicate replica logs once', () => {
   assert.equal(result.samples, 2);
   assert.equal(result.pairedOneMinute, 1);
 });
+
+test('counts advisory reductions without treating them as applied', () => {
+  const first = { ...base, WindowEndUtc: '2026-12-06T00:00:00Z',
+    AppliedGrantsPerSecond: 10, RecommendedGrantsPerSecond: 8 };
+  const future = { ...base, WindowEndUtc: '2026-12-06T00:01:00Z' };
+  const result = evaluate([first, future]);
+  assert.equal(result.advisory.pairedSamples, 1);
+  assert.equal(result.advisory.recommendationsBelowApplied, 1);
+});
