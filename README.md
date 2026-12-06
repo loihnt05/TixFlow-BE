@@ -129,7 +129,7 @@ Giai đoạn 10: [thực nghiệm HTTP bằng k6](docs/phase-10-load-testing.md)
 
 Virtual Waiting Room đã [qua đủ ba cặp đối chứng tính đúng và độ trễ local ở bước 9](docs/virtual-waiting-room-phase-9.md), trên nền [quản trị policy/audit/metric và tối ưu khóa bước 8](docs/virtual-waiting-room-phase-8.md), [chẩn đoán bước 7](docs/virtual-waiting-room-phase-7.md), [OpenAPI bước 6](docs/virtual-waiting-room-phase-6.md), [test đa replica/restart bước 5](docs/virtual-waiting-room-phase-5.md), [giao diện bước 4](docs/virtual-waiting-room-phase-4.md) và [Gate/controller bước 3](docs/virtual-waiting-room-phase-3.md). [Hợp đồng luồng](docs/virtual-waiting-room-phase-1.md), [runbook vận hành](docs/virtual-waiting-room-operations.md) và [báo cáo validation](docs/reports/waiting-room-step9-20261123.md) có số liệu chi tiết. Policy production mặc định `Disabled` cho đến khi diễn tập môi trường triển khai và failover.
 
-Hướng dự báo tải và điều tiết trước cao điểm nằm trong [spec AI dự báo Waiting Room](docs/ai-predictive-admission-spec.md). Hiện chỉ có thu mẫu, baseline/model tùy chọn và đề xuất Shadow; dự báo chưa được dùng để đổi grant rate.
+Hướng dự báo tải và điều tiết trước cao điểm nằm trong [spec AI dự báo Waiting Room](docs/ai-predictive-admission-spec.md). Đã có thu mẫu, baseline/model tùy chọn và đề xuất Shadow; đường `BoundedAuto` có giới hạn nhưng mặc định tắt, chưa nghiệm thu canary hoặc production.
 
 Tiếp tục phase 10: [trạng thái và báo cáo load-v2](docs/reports/load-v2/README.md), có candidate Checkout riêng, monitoring Prometheus/Grafana và script campaign smoke/ramp/spike/soak. Xem `artifacts/phase10/campaign-*/status.json` để biết tiến trình đo thực tế; chưa coi việc khởi động campaign là hoàn tất.
 
