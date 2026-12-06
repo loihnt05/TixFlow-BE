@@ -91,4 +91,15 @@ public sealed class PredictiveAdmissionTests
         }
         finally { File.Delete(path); }
     }
+
+    [Fact]
+    public void Advisory_caps_grants_only_when_forecast_hold_pressure_is_high()
+    {
+        var low = new TrafficForecast(60, 100, 200, 3, "test");
+        var high = low with { HoldsPerSecond = 9 };
+        Assert.Equal(10, ForecastRecommendationRules.Recommend(10, low).TargetGrantsPerSecond);
+        ForecastRecommendation recommendation = ForecastRecommendationRules.Recommend(10, high);
+        Assert.Equal(8, recommendation.TargetGrantsPerSecond);
+        Assert.Equal("PREDICTED_HOLD_PRESSURE", recommendation.Reason);
+    }
 }
