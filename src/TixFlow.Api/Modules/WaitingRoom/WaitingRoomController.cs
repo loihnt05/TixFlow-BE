@@ -166,6 +166,9 @@ public sealed class WaitingRoomController(IServiceScopeFactory scopes, ILogger<W
                                     predictiveCap = BoundedForecastAdmission.SelectCap(policy.MaxGrantsPerSecond,
                                         forecast, windows.Previous.Holds + windows.Latest.Holds,
                                         predictiveOptions.Value.MinimumObservedHolds, assessment.Health);
+                                    signals = signals with { PredictiveCap = predictiveCap,
+                                        ForecastModelVersion = forecast.ModelVersion,
+                                        ForecastHoldsPerSecond = forecast.HoldsPerSecond };
                                 }
                                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { throw; }
                                 catch (Exception exception)
