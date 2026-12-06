@@ -70,6 +70,9 @@ export function fitRidge(samples, lambda = 1) {
 }
 
 export function train(trainRows, testRows) {
+  const versions = new Set([...trainRows, ...testRows]
+    .map(row => (row.Properties ?? row).ModelVersion).filter(Boolean));
+  if (versions.size > 1) throw new Error('Training and test samples must use one source model version');
   const trainSessions = new Set(trainRows.map(row => (row.Properties ?? row).SessionId));
   if (testRows.some(row => trainSessions.has((row.Properties ?? row).SessionId)))
     throw new Error('Training and test files must contain disjoint session IDs');
