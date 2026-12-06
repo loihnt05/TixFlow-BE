@@ -59,7 +59,7 @@ builder.Services.AddSingleton<TixFlow.Application.WaitingRoom.ITrafficForecaster
 {
     var options = services.GetRequiredService<Microsoft.Extensions.Options.IOptions<PredictiveAdmissionOptions>>().Value;
     return options.ShadowEnabled && !string.IsNullOrWhiteSpace(options.ModelPath)
-        ? new TixFlow.Application.WaitingRoom.LinearTrafficForecaster(options.ModelPath)
+        ? new TixFlow.Application.WaitingRoom.LinearTrafficForecaster(options.ModelPath, options.ModelSha256)
         : new TixFlow.Application.WaitingRoom.BaselineTrafficForecaster();
 });
 builder.Services.AddOptions<PredictiveAdmissionOptions>()
