@@ -41,3 +41,11 @@ test('reports missed high-traffic windows separately from accuracy', () => {
   assert.equal(result.alert.recall, 0);
   assert.equal(result.alert.precision, null);
 });
+
+test('counts duplicate replica logs once', () => {
+  const first = { ...base, WindowEndUtc: '2026-12-06T00:00:00Z' };
+  const future = { ...base, WindowEndUtc: '2026-12-06T00:01:00Z' };
+  const result = evaluate([first, { ...first, WindowEndUtc: '2026-12-06T00:00:01Z' }, future]);
+  assert.equal(result.samples, 2);
+  assert.equal(result.pairedOneMinute, 1);
+});
