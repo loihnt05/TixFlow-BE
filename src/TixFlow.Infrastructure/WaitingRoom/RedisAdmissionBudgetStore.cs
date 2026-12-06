@@ -47,16 +47,18 @@ public sealed class RedisAdmissionBudgetStore(IConnectionMultiplexer connection)
         local now = time[1] * 1000 + math.floor(time[2] / 1000)
         local last = tonumber(redis.call('HGET', KEYS[1], 'updatedAt') or '0')
         local oldMax = tonumber(redis.call('HGET', KEYS[1], 'configuredRate') or '0')
+        local oldCap = tonumber(redis.call('HGET', KEYS[1], 'predictiveCap') or '0')
+        local maxRate = tonumber(ARGV[1])
+        local cap = math.min(maxRate, tonumber(ARGV[5]))
         local oldHealth = redis.call('HGET', KEYS[1], 'health')
         if last > 0 and now - last < 5000 and oldMax == tonumber(ARGV[1])
-            and oldHealth == ARGV[2] then
+            and oldCap == cap and oldHealth == ARGV[2] then
             return {redis.call('HGET', KEYS[1], 'configuredRate'),
                 redis.call('HGET', KEYS[1], 'budget'),
                 redis.call('HGET', KEYS[1], 'health'),
                 redis.call('HGET', KEYS[1], 'reason'), last, 0,
                 redis.call('HGET', KEYS[1], 'signals')}
         end
-        local maxRate = tonumber(ARGV[1])
         local old = tonumber(redis.call('HGET', KEYS[1], 'budget') or '0')
         local streak = tonumber(redis.call('HGET', KEYS[1], 'healthyStreak') or '0')
         local budget = 0
@@ -67,11 +69,12 @@ public sealed class RedisAdmissionBudgetStore(IConnectionMultiplexer connection)
             if old > 0 then budget = math.max(1, math.floor(old / 2)) end
         else
             streak = streak + 1
-            if streak >= 3 then budget = math.min(maxRate, old + math.max(1, math.ceil(maxRate / 10)))
+            if streak >= 3 then budget = math.min(cap, old + math.max(1, math.ceil(maxRate / 10)))
             else budget = old end
         end
-        budget = math.min(budget, maxRate)
+        budget = math.min(budget, cap)
         redis.call('HSET', KEYS[1], 'configuredRate', maxRate, 'budget', budget,
+            'predictiveCap', cap,
             'health', ARGV[2], 'reason', ARGV[3], 'updatedAt', now,
             'healthyStreak', streak, 'signals', ARGV[4])
         redis.call('PEXPIRE', KEYS[1], 15000)
