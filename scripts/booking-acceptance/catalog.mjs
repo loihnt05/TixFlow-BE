@@ -10,10 +10,11 @@ export async function verifyCatalog(api, { eventId, sessionId, ticketTypeId }, n
   requireValue(event.id === eventId && event.status === 'Published' && inSale(event), 'Event must be published and on sale');
   requireValue(session?.status === 'OnSale' && validDate(session.startsAtUtc) && Date.parse(session.startsAtUtc) > now,
     'Session must be on sale and in the future');
-  requireValue(ticket?.inventoryMode === 'GeneralAdmission' && inSale(ticket) && ticket.maxPerOrder >= 1,
+  requireValue(ticket?.id === ticketTypeId && ticket.inventoryMode === 'GeneralAdmission' && inSale(ticket) && ticket.maxPerOrder >= 1,
     'This acceptance runner requires a purchasable GA ticket');
   const availability = await api(`/api/v1/ticket-types/${ticketTypeId}/availability`);
-  requireValue(availability.eventSessionId === sessionId && availability.availableQuantity >= 1, 'Fixture has no available ticket');
+  requireValue(availability.eventSessionId === sessionId && availability.availableQuantity >= 1 &&
+    availability.totalQuantity >= 1, 'Fixture has no available ticket');
   requireValue(availability.heldQuantity >= 0 && availability.soldQuantity >= 0 &&
     availability.heldQuantity + availability.soldQuantity <= availability.totalQuantity, 'Invalid inventory counters');
   return { ticket, session, availability };
