@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Security.Cryptography;
 
 namespace TixFlow.Application.WaitingRoom;
 
@@ -6,9 +7,13 @@ public sealed class LinearTrafficForecaster : ITrafficForecaster
 {
     private readonly ForecastModel model;
 
-    public LinearTrafficForecaster(string path)
+    public LinearTrafficForecaster(string path, string? expectedSha256 = null)
     {
-        model = JsonSerializer.Deserialize<ForecastModel>(File.ReadAllText(path),
+        byte[] artifact = File.ReadAllBytes(path);
+        if (expectedSha256 is not null && !string.Equals(Convert.ToHexString(SHA256.HashData(artifact)),
+                expectedSha256, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Forecast model checksum differs from configuration.");
+        model = JsonSerializer.Deserialize<ForecastModel>(artifact,
             new JsonSerializerOptions(JsonSerializerDefaults.Web))
             ?? throw new InvalidDataException("Forecast model is empty.");
         if (string.IsNullOrWhiteSpace(model.Version) || model.Horizons is null
