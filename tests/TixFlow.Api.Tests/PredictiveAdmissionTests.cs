@@ -39,4 +39,16 @@ public sealed class PredictiveAdmissionTests
             && item.StatusReadsPerSecond >= 0 && double.IsFinite(item.HoldsPerSecond)
             && item.HoldsPerSecond >= 0));
     }
+
+    [Fact]
+    public void Alert_requires_sufficient_observations_and_one_minute_horizon()
+    {
+        var previous = new TrafficCounts(4, 0, 0);
+        var latest = new TrafficCounts(5, 0, 0);
+        var high = new TrafficForecast(60, 101, 0, 0, "test");
+        Assert.False(ForecastAlertRules.IsHighTraffic(previous, latest, high, 10, 100));
+        Assert.True(ForecastAlertRules.IsHighTraffic(previous, latest with { Joins = 6 }, high, 10, 100));
+        Assert.False(ForecastAlertRules.IsHighTraffic(previous, latest with { Joins = 6 },
+            high with { HorizonSeconds = 300 }, 10, 100));
+    }
 }
