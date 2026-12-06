@@ -46,7 +46,7 @@ Chạy k6 với cùng dữ liệu và hạ tầng cho hai cấu hình Waiting Ro
 
 Theo [đặc tả AI dự báo](ai-predictive-admission-spec.md), bổ sung dự báo join/status/Hold theo suất diễn ở các horizon 1, 5 và 15 phút, cảnh báo sớm và đề xuất `targetGrantsPerSecond`. Controller hiện tại vẫn áp dụng giới hạn capacity, tín hiệu sức khỏe, hysteresis và fail-closed trước khi cấp lượt. Thực hiện theo thứ tự dataset/baseline → dự báo ngoại tuyến → Shadow → Advisory → BoundedAuto; mặc định production tắt.
 
-**Tiêu chí nghiệm thu:** dự báo và cảnh báo được so với baseline trên dữ liệu tách theo thời gian; có raw evidence cho cảnh báo giả/bỏ sót, lead time và lỗi dự báo. Đối chứng cùng workload với admission thích ứng hiện tại phải đạt SLO, FIFO, `activeUsers ≤ capacity`, `oversold=0`, fallback khi model/metric lỗi và rollback khi canary lỗi. **Trạng thái: đã có baseline, thu log Shadow, script huấn luyện và nạp model tùy chọn; chưa có dữ liệu/model đã nghiệm thu hoặc cơ chế điều khiển grant từ dự báo.**
+**Tiêu chí nghiệm thu:** dự báo và cảnh báo được so với baseline trên dữ liệu tách theo thời gian; có raw evidence cho cảnh báo giả/bỏ sót, lead time và lỗi dự báo. Đối chứng cùng workload với admission thích ứng hiện tại phải đạt SLO, FIFO, `activeUsers ≤ capacity`, `oversold=0`, fallback khi model/metric lỗi và rollback khi canary lỗi. **Trạng thái: đã có baseline, thu log Shadow, script huấn luyện/nạp model có checksum, đo sai số sau một phút và rate đề xuất để quan sát; chưa có dữ liệu/model đã nghiệm thu hoặc cơ chế điều khiển grant từ dự báo.**
 
 ## Hướng mở rộng sau nghiệm thu
 
