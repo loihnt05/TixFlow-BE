@@ -66,7 +66,12 @@ builder.Services.AddOptions<PredictiveAdmissionOptions>()
     .Bind(builder.Configuration.GetSection("WaitingRoom:Predictive"))
     .Validate(value => value.AlertJoinsPerSecond is >= 1 and <= 100000
         && value.MinimumObservedJoins is >= 1 and <= 100000,
-        "Predictive waiting room thresholds are out of range.").ValidateOnStart();
+        "Predictive waiting room thresholds are out of range.")
+    .Validate(value => string.IsNullOrEmpty(value.ModelSha256)
+        || (!string.IsNullOrWhiteSpace(value.ModelPath)
+            && System.Text.RegularExpressions.Regex.IsMatch(value.ModelSha256, "\\A[0-9a-fA-F]{64}\\z")),
+        "Predictive model SHA-256 must be 64 hexadecimal characters and requires a model path.")
+    .ValidateOnStart();
 builder.Services.AddHostedService<WaitingRoomController>();
 builder.Services.AddHostedService<MockPaymentSimulator>();
 builder.Services.AddSingleton(TimeProvider.System);
