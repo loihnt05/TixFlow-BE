@@ -53,6 +53,7 @@ public interface IAdmissionBudgetStore
     Task RecordOutcomeAsync(Guid sessionId, int statusCode, long latencyMs, CancellationToken ct);
     Task<AdmissionTrafficWindow> ReadWindowAsync(Guid sessionId, CancellationToken ct);
     Task<AdmissionBudgetDecision> DecideAsync(Guid sessionId, int configuredRate,
-        AdmissionAssessment assessment, AdmissionSignals signals, CancellationToken ct);
+        AdmissionAssessment assessment, AdmissionSignals signals, CancellationToken ct,
+        int? predictiveCap = null);
     Task<AdmissionBudgetDecision?> CurrentAsync(Guid sessionId, CancellationToken ct);
 }
