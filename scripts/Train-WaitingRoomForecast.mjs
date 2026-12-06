@@ -107,6 +107,8 @@ export function train(trainRows, testRows) {
       }, 0) / testWindows.length };
     }
   }
+  model.training = { sourceModelVersion: [...versions][0] ?? null,
+    trainingSales: trainSessions.size, heldOutSales: testSessions.size, validation };
   return { model, validation };
 }
 
