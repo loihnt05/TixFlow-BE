@@ -102,4 +102,18 @@ public sealed class PredictiveAdmissionTests
         Assert.Equal(8, recommendation.TargetGrantsPerSecond);
         Assert.Equal("PREDICTED_HOLD_PRESSURE", recommendation.Reason);
     }
+
+    [Fact]
+    public void Live_error_waits_for_full_horizon_and_uses_next_minute()
+    {
+        DateTimeOffset at = DateTimeOffset.Parse("2026-12-06T00:00:00Z");
+        var forecast = new TrafficForecast(60, 2, 0, 0, "test");
+        Assert.Null(ForecastErrorRules.CompareOneMinute(at, at.AddSeconds(55), forecast,
+            new(30, 0, 0), new(30, 0, 0)));
+        ForecastError? error = ForecastErrorRules.CompareOneMinute(at, at.AddSeconds(60), forecast,
+            new(30, 0, 0), new(30, 0, 0));
+        Assert.NotNull(error);
+        Assert.Equal(1, error.ActualJoinsPerSecond);
+        Assert.Equal(1, error.AbsoluteErrorPerSecond);
+    }
 }
