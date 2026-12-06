@@ -94,6 +94,9 @@ export function train(trainRows, testRows) {
     const trainWindows = trainingRows(trainRows, horizon);
     const testWindows = trainingRows(testRows, horizon);
     if (testWindows.length < 5) throw new Error(`At least 5 held-out windows required for ${horizon}s`);
+    if (new Set(trainWindows.map(row => row.sessionId)).size < 3
+        || new Set(testWindows.map(row => row.sessionId)).size < 2)
+      throw new Error(`Insufficient complete sales for ${horizon}s`);
     model.horizons[horizon] = {};
     validation[horizon] = { trainingWindows: trainWindows.length, testWindows: testWindows.length };
     for (const [name] of fields) {
