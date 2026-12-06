@@ -155,8 +155,28 @@ public sealed class WaitingRoomController(IServiceScopeFactory scopes, ILogger<W
                             var signals = new AdmissionSignals(traffic, dbProbeMs,
                                 worker!.AgeSeconds, worker.BrokerAvailable, worker.OldestPendingSeconds);
                             AdmissionAssessment assessment = AdmissionBudgetRules.Assess(signals);
+                            int? predictiveCap = null;
+                            if (predictiveOptions.Value.BoundedAutoEnabled)
+                            {
+                                try
+                                {
+                                    var predictiveStore = scope.ServiceProvider.GetRequiredService<PredictiveTrafficStore>();
+                                    var windows = await predictiveStore.ReadAsync(policy.EventSessionId, stoppingToken);
+                                    TrafficForecast forecast = forecaster.Predict(windows.Previous, windows.Latest)[0];
+                                    predictiveCap = BoundedForecastAdmission.SelectCap(policy.MaxGrantsPerSecond,
+                                        forecast, windows.Previous.Holds + windows.Latest.Holds,
+                                        predictiveOptions.Value.MinimumObservedHolds, assessment.Health);
+                                }
+                                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { throw; }
+                                catch (Exception exception)
+                                {
+                                    ForecastFailures.Inc();
+                                    logger.LogWarning("Predictive cap unavailable after {FailureType}; using adaptive budget",
+                                        exception.GetType().Name);
+                                }
+                            }
                             AdmissionBudgetDecision decision = await budgets.DecideAsync(policy.EventSessionId,
-                                policy.MaxGrantsPerSecond, assessment, signals, stoppingToken);
+                                policy.MaxGrantsPerSecond, assessment, signals, stoppingToken, predictiveCap);
                             appliedRate = decision.EffectiveRate;
                             if (decision.Changed)
                                 await db.Database.ExecuteSqlInterpolatedAsync($"""
