@@ -29,9 +29,15 @@ test('training rejects sales shared with held-out evaluation', () => {
 });
 
 test('training returns all horizons with held-out errors', () => {
-  const result = train(samples('train', 70), samples('test', 50));
+  const result = train(
+    ['train-a', 'train-b', 'train-c'].flatMap(id => samples(id, 70)),
+    ['test-a', 'test-b'].flatMap(id => samples(id, 50)));
   assert.deepEqual(Object.keys(result.model.horizons), ['60', '300', '900']);
   assert.ok(result.validation[900].joins.maeRps >= 0);
+});
+
+test('training needs more than one sale on each side', () => {
+  assert.throws(() => train(samples('train', 70), samples('test', 50)), /three training sales/);
 });
 
 test('duplicate replica samples do not multiply training examples', () => {
