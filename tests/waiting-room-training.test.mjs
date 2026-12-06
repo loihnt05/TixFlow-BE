@@ -40,6 +40,8 @@ test('training returns all horizons with held-out errors', () => {
 
 test('training needs more than one sale on each side', () => {
   assert.throws(() => train(samples('train', 70), samples('test', 50)), /three training sales/);
+  assert.throws(() => train([...samples('train', 70), { ModelVersion: 'baseline-v1' },
+    { SessionId: '', ModelVersion: 'baseline-v1' }], samples('test', 50)), /three training sales/);
 });
 
 test('duplicate replica samples do not multiply training examples', () => {
