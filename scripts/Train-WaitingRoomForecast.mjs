@@ -113,6 +113,10 @@ if (process.argv[1]?.endsWith('Train-WaitingRoomForecast.mjs')) {
     throw new Error('Usage: node scripts/Train-WaitingRoomForecast.mjs <train.jsonl> <test.jsonl> <model.json>');
   const parse = async path => (await readFile(path, 'utf8')).split(/\r?\n/).filter(Boolean).map(JSON.parse);
   const { model, validation } = train(await parse(trainPath), await parse(testPath));
+  const regressions = horizons.flatMap(horizon => fields
+    .filter(([name]) => validation[horizon][name].maeRps > validation[horizon][name].baselineMaeRps)
+    .map(([name]) => `${horizon}s/${name}`));
+  if (regressions.length) throw new Error(`Held-out model is worse than baseline: ${regressions.join(', ')}`);
   await writeFile(modelPath, JSON.stringify(model, null, 2) + '\n', { flag: 'wx' });
   console.log(JSON.stringify({ modelVersion: model.version, validation }, null, 2));
 }
