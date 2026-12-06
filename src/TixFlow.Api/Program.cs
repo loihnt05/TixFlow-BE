@@ -74,6 +74,11 @@ builder.Services.AddOptions<PredictiveAdmissionOptions>()
     .Validate(value => !value.ShadowEnabled || string.IsNullOrWhiteSpace(value.ModelPath)
         || !string.IsNullOrWhiteSpace(value.ModelSha256),
         "A shadow forecast model path requires its reviewed SHA-256 checksum.")
+    .Validate(value => value.MinimumObservedHolds is >= 20 and <= 100000
+        && (!value.BoundedAutoEnabled || (value.ShadowEnabled
+            && !string.IsNullOrWhiteSpace(value.ModelPath)
+            && !string.IsNullOrWhiteSpace(value.ModelSha256))),
+        "Bounded auto requires shadow mode and a pinned model; minimum Hold samples must be at least 20.")
     .ValidateOnStart();
 builder.Services.AddHostedService<WaitingRoomController>();
 builder.Services.AddHostedService<MockPaymentSimulator>();
