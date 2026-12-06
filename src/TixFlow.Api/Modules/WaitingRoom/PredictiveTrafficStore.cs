@@ -4,7 +4,8 @@ using TixFlow.Application.WaitingRoom;
 namespace TixFlow.Api.Modules.WaitingRoom;
 
 // Aggregate counters only. No subject, IP, token, or request body is retained.
-public sealed class PredictiveTrafficStore(IConnectionMultiplexer connection)
+public sealed class PredictiveTrafficStore(IConnectionMultiplexer connection,
+    ILogger<PredictiveTrafficStore> logger)
 {
     private const string RecordScript = """
         local time = redis.call('TIME')
@@ -31,8 +32,15 @@ public sealed class PredictiveTrafficStore(IConnectionMultiplexer connection)
 
     private async Task RecordAsync(Guid sessionId, string kind, CancellationToken ct)
     {
-        await connection.GetDatabase().ScriptEvaluateAsync(RecordScript, [], [sessionId.ToString("D"), kind])
-            .WaitAsync(ct);
+        try
+        {
+            await connection.GetDatabase().ScriptEvaluateAsync(RecordScript, [], [sessionId.ToString("D"), kind])
+                .WaitAsync(ct);
+        }
+        catch (Exception exception) when (exception is RedisException or TimeoutException)
+        {
+            logger.LogWarning("Predictive traffic sample dropped after {FailureType}", exception.GetType().Name);
+        }
     }
 
     public async Task<(TrafficCounts Previous, TrafficCounts Latest)> ReadAsync(Guid sessionId,
