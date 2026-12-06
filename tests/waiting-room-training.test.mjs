@@ -33,3 +33,15 @@ test('training returns all horizons with held-out errors', () => {
   assert.deepEqual(Object.keys(result.model.horizons), ['60', '300', '900']);
   assert.ok(result.validation[900].joins.maeRps >= 0);
 });
+
+test('duplicate replica samples do not multiply training examples', () => {
+  const rows = samples('sale', 4);
+  assert.equal(trainingRows([...rows, { ...rows[1], WindowEndUtc: '2026-12-06T00:00:31Z' }], 60).length, 2);
+});
+
+test('training rejects mixed source model versions', () => {
+  assert.throws(() => train(
+    samples('train', 70).map(row => ({ ...row, ModelVersion: 'baseline-v1' })),
+    samples('test', 50).map(row => ({ ...row, ModelVersion: 'candidate-v2' }))),
+  /one source model version/);
+});
