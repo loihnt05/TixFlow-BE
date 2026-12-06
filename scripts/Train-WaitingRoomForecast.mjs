@@ -76,12 +76,14 @@ function baselineRate(x, horizon) {
 }
 
 export function train(trainRows, testRows) {
+  const saleIds = rows => new Set(rows.map(row => (row.Properties ?? row).SessionId)
+    .filter(id => typeof id === 'string' && id.length > 0));
   const versions = new Set([...trainRows, ...testRows]
     .map(row => (row.Properties ?? row).ModelVersion).filter(Boolean));
   if (versions.size > 1) throw new Error('Training and test samples must use one source model version');
-  const trainSessions = new Set(trainRows.map(row => (row.Properties ?? row).SessionId));
-  const testSessions = new Set(testRows.map(row => (row.Properties ?? row).SessionId));
-  if (testRows.some(row => trainSessions.has((row.Properties ?? row).SessionId)))
+  const trainSessions = saleIds(trainRows);
+  const testSessions = saleIds(testRows);
+  if ([...testSessions].some(id => trainSessions.has(id)))
     throw new Error('Training and test files must contain disjoint session IDs');
   if (trainSessions.size < 3 || testSessions.size < 2)
     throw new Error('Use at least three training sales and two held-out sales');
