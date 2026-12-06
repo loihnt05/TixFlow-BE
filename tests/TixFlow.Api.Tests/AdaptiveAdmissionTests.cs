@@ -111,6 +111,7 @@ public sealed class AdaptiveAdmissionTests(AuthApiFactory factory)
         Assert.Equal(10, capped.ConfiguredRate);
         Assert.Equal(8, capped.EffectiveRate);
         Assert.Contains("PREDICTIVE_CAP", capped.Reason);
+        Assert.Equal(8, (int)await redis.HashGetAsync($"wr:adaptive:{sale:D}", "predictiveCap"));
         AdmissionBudgetDecision stopped = await budgets.DecideAsync(sale, 10,
             new(AdmissionHealth.Stopped, "BROKER_UNAVAILABLE"), signals, CancellationToken.None, 8);
         Assert.Equal(0, stopped.EffectiveRate);
