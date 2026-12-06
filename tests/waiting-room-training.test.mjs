@@ -34,6 +34,7 @@ test('training returns all horizons with held-out errors', () => {
     ['test-a', 'test-b'].flatMap(id => samples(id, 50)));
   assert.deepEqual(Object.keys(result.model.horizons), ['60', '300', '900']);
   assert.ok(result.validation[900].joins.maeRps >= 0);
+  assert.ok(result.validation[900].joins.wape >= 0);
   assert.equal(result.model.training.trainingSales, 3);
   assert.equal(result.model.training.heldOutSales, 2);
 });
