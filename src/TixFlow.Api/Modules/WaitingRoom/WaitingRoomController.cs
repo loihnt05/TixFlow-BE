@@ -144,6 +144,7 @@ public sealed class WaitingRoomController(IServiceScopeFactory scopes, ILogger<W
                     double shadowJoins = 0;
                     int shadowAlerts = 0;
                     int shadowRecommendedBudget = 0;
+                    double shadowMaxJoinError = 0;
                     foreach (var policy in active)
                     {
                         int appliedRate = policy.MaxGrantsPerSecond;
@@ -185,9 +186,24 @@ public sealed class WaitingRoomController(IServiceScopeFactory scopes, ILogger<W
                                     policy.MaxGrantsPerSecond, oneMinute);
                                 shadowRecommendedBudget += recommendation.TargetGrantsPerSecond;
                                 DateTimeOffset forecastAt = DateTimeOffset.UtcNow;
+                                if (!pendingForecasts.TryGetValue(policy.EventSessionId, out var pending))
+                                    pendingForecasts[policy.EventSessionId] = pending = new();
+                                while (pending.Count > 0 && forecastAt - pending.Peek().At >= TimeSpan.FromSeconds(60))
+                                {
+                                    var previousForecast = pending.Dequeue();
+                                    ForecastError? error = ForecastErrorRules.CompareOneMinute(previousForecast.At,
+                                        forecastAt, previousForecast.Forecast, windows.Previous, windows.Latest);
+                                    if (error is null) continue;
+                                    ForecastEvaluations.Inc();
+                                    shadowMaxJoinError = Math.Max(shadowMaxJoinError, error.AbsoluteErrorPerSecond);
+                                    logger.LogInformation("ShadowForecastError SessionId {SessionId} ModelVersion {ModelVersion} ActualJoinsPerSecond {ActualJoinsPerSecond} AbsoluteErrorPerSecond {AbsoluteErrorPerSecond}",
+                                        policy.EventSessionId, previousForecast.Forecast.ModelVersion,
+                                        error.ActualJoinsPerSecond, error.AbsoluteErrorPerSecond);
+                                }
                                 if (!lastForecastLog.TryGetValue(policy.EventSessionId, out DateTimeOffset lastLog)
                                     || forecastAt - lastLog >= TimeSpan.FromSeconds(30))
                                 {
+                                    pending.Enqueue((forecastAt, oneMinute));
                                     logger.LogInformation("ShadowForecast SessionId {SessionId} WindowEndUtc {WindowEndUtc} PreviousJoins {PreviousJoins} LatestJoins {LatestJoins} PreviousStatus {PreviousStatus} LatestStatus {LatestStatus} PreviousHolds {PreviousHolds} LatestHolds {LatestHolds} ForecastJoinsPerSecond {ForecastJoinsPerSecond} ForecastStatusPerSecond {ForecastStatusPerSecond} ForecastHoldsPerSecond {ForecastHoldsPerSecond} ModelVersion {ModelVersion} ConfiguredGrantsPerSecond {ConfiguredGrantsPerSecond} AppliedGrantsPerSecond {AppliedGrantsPerSecond} RecommendedGrantsPerSecond {RecommendedGrantsPerSecond} RecommendationReason {RecommendationReason}",
                                         policy.EventSessionId, forecastAt, windows.Previous.Joins, windows.Latest.Joins,
                                         windows.Previous.StatusReads, windows.Latest.StatusReads,
@@ -222,6 +238,7 @@ public sealed class WaitingRoomController(IServiceScopeFactory scopes, ILogger<W
                         ForecastJoins.Set(shadowJoins);
                         ForecastAlerts.Set(shadowAlerts);
                         ForecastRecommendedBudget.Set(shadowRecommendedBudget);
+                        ForecastJoinError.Set(shadowMaxJoinError);
                     }
                 }
                 if (++sample >= 20)
