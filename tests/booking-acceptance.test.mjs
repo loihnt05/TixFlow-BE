@@ -51,6 +51,13 @@ test('HTTP does not retry a failed mutation or expose network errors', async () 
   assert.throws(() => createClient('http://example.com', 'secret', []), /Invalid API origin/);
 });
 
+test('HTTP rejects encoded traversal before sending a request', async () => {
+  let called = false;
+  const api = createClient('http://localhost:8080', 'secret', [], async () => { called = true; });
+  await assert.rejects(api('/api/v1/holds/%2e%2e/admin'), /Invalid API path/);
+  assert.equal(called, false);
+});
+
 test('polling stops at its bound', async () => {
   let calls = 0;
   await assert.rejects(poll(async () => ++calls, () => false, { attempts: 3, intervalMs: 0 }), /Timed out/);
@@ -60,6 +67,11 @@ test('polling stops at its bound', async () => {
 test('catalog rejects closed sales before any reservation', async () => {
   await assert.rejects(verifyCatalog(async () => ({ id: 'event', status: 'Published',
     saleEndsAtUtc: '2020-01-01T00:00:00Z' }), config), /on sale/);
+});
+
+test('catalog rejects malformed sale dates before any reservation', async () => {
+  await assert.rejects(verifyCatalog(async () => ({ id: 'event', status: 'Published',
+    saleStartsAtUtc: 'invalid-date' }), config), /on sale/);
 });
 
 test('hold replay preserves key, payload and resource identity', async () => {
@@ -86,7 +98,8 @@ for (const outcome of ['Succeeded', 'Failed', 'Timeout']) {
       { path: '/api/v1/orders/order/payments/mock', result: { data: payment },
         check: opts => { assert.equal(opts.body.outcome, outcome); assert.equal(opts.version, 0); } },
       { path: '/api/v1/orders/order/payments/mock', result: { data: payment } },
-      { path: '/api/v1/payments/payment', result: { data: { status: outcome === 'Succeeded' ? 'Succeeded' : 'Failed' } } },
+      { path: '/api/v1/payments/payment', result: { data: { id: 'payment', orderId: 'order',
+        status: outcome === 'Succeeded' ? 'Succeeded' : 'Failed' } } },
       { path: '/api/v1/orders/order', result: { data: { ...order, status: outcome === 'Succeeded' ? 'Paid' : 'PendingPayment' } } },
     ]);
     await pay(api, { ...config, outcome }, order, {}); api.done();
@@ -97,6 +110,7 @@ test('issued ticket checks peer access without saving QR to resource ledger', as
   const state = {};
   const api = sequence([
     { path: '/api/v1/tickets?orderId=order', result: { data: [{ id: 'ticket', orderId: 'order', status: 'Issued' }] } },
+    { path: '/api/v1/tickets/ticket', result: { data: { id: 'ticket', orderId: 'order', status: 'Issued' } } },
     { path: '/api/v1/tickets/ticket/qr', result: { data: { qrToken: 'tf1_secret', qrImageDataUrl: 'data:image/png;base64,AA==' } } },
   ]);
   const peer = sequence([
@@ -116,7 +130,18 @@ test('check-in distinguishes replay from a duplicate scan', async () => {
     { path: '/api/v1/check-ins', result: { code: 'TICKET_ALREADY_USED' },
       check: opts => { assert.equal(opts.key, 'run:checkin-duplicate'); assert.deepEqual(opts.expected, [409]); } },
   ]);
-  await checkIn(organizer, async () => ({ data: { status: 'Used' } }), config, { ticket: { id: 'ticket' }, qrToken: 'secret' });
+  await checkIn(organizer, async () => ({ data: { id: 'ticket', status: 'Used' } }), config, { ticket: { id: 'ticket' }, qrToken: 'secret' });
+  organizer.done();
+});
+
+test('check-in rejects a replay for a different ticket', async () => {
+  const used = { ticketId: 'ticket', status: 'Used', checkedInAtUtc: '2026-01-01T00:00:00Z' };
+  const organizer = sequence([
+    { path: '/api/v1/check-ins', result: { data: used } },
+    { path: '/api/v1/check-ins', result: { data: { ...used, ticketId: 'other-ticket' } } },
+  ]);
+  await assert.rejects(checkIn(organizer, async () => ({}), config,
+    { ticket: { id: 'ticket' }, qrToken: 'secret' }), /replay changed/);
   organizer.done();
 });
 
