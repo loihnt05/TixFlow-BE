@@ -7,7 +7,8 @@ export async function cancelHold(api, config, hold, baseline) {
   const { data: cancelled } = await api(path, request);
   requireValue(cancelled.id === hold.id && cancelled.status === 'Cancelled', 'Hold was not cancelled');
   const { data: replay } = await api(path, request);
-  requireValue(replay.id === hold.id && replay.version === cancelled.version, 'Cancellation replay changed the hold');
+  requireValue(replay.id === hold.id && replay.status === 'Cancelled' &&
+    replay.version === cancelled.version, 'Cancellation replay changed the hold');
   const after = await api(`/api/v1/ticket-types/${config.ticketTypeId}/availability`);
   requireValue(after.availableQuantity === baseline.availableQuantity &&
     after.heldQuantity === baseline.heldQuantity && after.soldQuantity === baseline.soldQuantity,
