@@ -11,6 +11,13 @@ export function evaluate(rows, alertJoinsPerSecond = 100) {
     .map(row => ({ ...row, at: Date.parse(row.WindowEndUtc) }))
     .filter(row => Number.isFinite(row.at))
     .sort((a, b) => a.at - b.at);
+  const seen = new Set();
+  const unique = samples.filter(row => {
+    const key = `${row.SessionId}:${Math.round(row.at / 30000)}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
   const versions = new Set(samples.map(sample => sample.ModelVersion));
   if (versions.size > 1) throw new Error('Evaluate one model version at a time');
   const errors = Object.fromEntries(fields.map(field => [field, []]));
@@ -19,8 +26,8 @@ export function evaluate(rows, alertJoinsPerSecond = 100) {
   let truePositive = 0;
   let falsePositive = 0;
   let falseNegative = 0;
-  for (const sample of samples) {
-    const future = samples.find(row => row.SessionId === sample.SessionId
+  for (const sample of unique) {
+    const future = unique.find(row => row.SessionId === sample.SessionId
       && row.ModelVersion === sample.ModelVersion
       && Math.abs(row.at - sample.at - 60000) <= 10000);
     if (!future) continue;
@@ -48,7 +55,7 @@ export function evaluate(rows, alertJoinsPerSecond = 100) {
     return [field.toLowerCase(), { maeRps: paired ? absoluteError / paired : null,
       wape: actualSum > 0 ? absoluteError / actualSum : null }];
   }));
-  return { modelVersion: samples[0]?.ModelVersion ?? null, samples: samples.length,
+  return { modelVersion: samples[0]?.ModelVersion ?? null, samples: unique.length,
     pairedOneMinute: paired, metrics,
     alert: { thresholdJoinsPerSecond: alertJoinsPerSecond, truePositive, falsePositive, falseNegative,
       precision: truePositive + falsePositive > 0 ? truePositive / (truePositive + falsePositive) : null,
