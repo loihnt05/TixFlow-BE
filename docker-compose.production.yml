@@ -138,6 +138,10 @@ services:
       WaitingRoom__Turnstile__Enabled: ${WAITING_ROOM_TURNSTILE_ENABLED:-false}
       WaitingRoom__Turnstile__SiteKey: ${WAITING_ROOM_TURNSTILE_SITE_KEY:-}
       WaitingRoom__Turnstile__Secret: ${WAITING_ROOM_TURNSTILE_SECRET:-}
+      WaitingRoom__Predictive__ShadowEnabled: ${WAITING_ROOM_PREDICTIVE_SHADOW_ENABLED:-false}
+      WaitingRoom__Predictive__BoundedAutoEnabled: ${WAITING_ROOM_PREDICTIVE_AUTO_ENABLED:-false}
+      WaitingRoom__Predictive__ModelPath: ${WAITING_ROOM_PREDICTIVE_MODEL_PATH:-}
+      WaitingRoom__Predictive__ModelSha256: ${WAITING_ROOM_PREDICTIVE_MODEL_SHA256:-}
       Authentication__Authority: https://${AUTH_DOMAIN:?required}/realms/tixflow
       Authentication__MetadataAddress: https://${AUTH_DOMAIN:?required}/realms/tixflow/.well-known/openid-configuration
       Authentication__Audience: tixflow-api
