@@ -38,6 +38,8 @@ public sealed class WaitingRoomController(IServiceScopeFactory scopes, ILogger<W
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         int sample = 0;
+        var alertStreak = new Dictionary<Guid, int>();
+        var alerted = new HashSet<Guid>();
         DateTimeOffset nextDecisionCleanup = DateTimeOffset.MinValue;
         while (!stoppingToken.IsCancellationRequested)
         {
@@ -108,6 +110,8 @@ public sealed class WaitingRoomController(IServiceScopeFactory scopes, ILogger<W
                         worker = await AdmissionWorkerProbe.ReadAsync(db, stoppingToken);
                         dbProbeMs = timer.Elapsed.TotalMilliseconds;
                     }
+                    double shadowJoins = 0;
+                    int shadowAlerts = 0;
                     foreach (var policy in active)
                     {
                         if (sample == 0 && policy.AdaptiveEnabled)
@@ -135,6 +139,40 @@ public sealed class WaitingRoomController(IServiceScopeFactory scopes, ILogger<W
                             if (await store.GrantNextAsync(policy.EventSessionId, policy.MaxGrantsPerSecond,
                                     stoppingToken, policy.MaxConcurrentAdmissions, policy.AdaptiveEnabled) is null)
                                 break;
+                        if (sample == 0 && predictiveOptions.Value.ShadowEnabled)
+                        {
+                            try
+                            {
+                                var predictiveStore = scope.ServiceProvider.GetRequiredService<PredictiveTrafficStore>();
+                                AdmissionTrafficWindow holdTraffic = await budgets.ReadWindowAsync(
+                                    policy.EventSessionId, stoppingToken);
+                                var windows = await predictiveStore.ReadAsync(policy.EventSessionId,
+                                    holdTraffic.Requests, holdTraffic.Requests, stoppingToken);
+                                TrafficForecast oneMinute = forecaster.Predict(windows.Previous, windows.Latest)[0];
+                                shadowJoins += oneMinute.JoinsPerSecond;
+                                bool risk = windows.Previous.Joins + windows.Latest.Joins
+                                    >= predictiveOptions.Value.MinimumObservedJoins
+                                    && oneMinute.JoinsPerSecond >= predictiveOptions.Value.AlertJoinsPerSecond;
+                                alertStreak[policy.EventSessionId] = risk
+                                    ? alertStreak.GetValueOrDefault(policy.EventSessionId) + 1 : 0;
+                                if (risk) shadowAlerts++;
+                                if (alertStreak[policy.EventSessionId] >= 2 && alerted.Add(policy.EventSessionId))
+                                    logger.LogWarning("Shadow forecast high join traffic for session {SessionId}: {JoinsPerSecond} joins/s",
+                                        policy.EventSessionId, oneMinute.JoinsPerSecond);
+                                if (!risk && alerted.Remove(policy.EventSessionId))
+                                    logger.LogInformation("Shadow forecast recovered for session {SessionId}", policy.EventSessionId);
+                            }
+                            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { throw; }
+                            catch (Exception exception)
+                            {
+                                logger.LogWarning("Shadow forecast unavailable after {FailureType}", exception.GetType().Name);
+                            }
+                        }
+                    }
+                    if (sample == 0 && predictiveOptions.Value.ShadowEnabled)
+                    {
+                        ForecastJoins.Set(shadowJoins);
+                        ForecastAlerts.Set(shadowAlerts);
                     }
                 }
                 if (++sample >= 20)
