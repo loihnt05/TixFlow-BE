@@ -69,6 +69,12 @@ export function fitRidge(samples, lambda = 1) {
   return weights;
 }
 
+function baselineRate(x, horizon) {
+  const level = .7 * x[2] + .3 * x[1];
+  const trend = Math.max(-level * .5, Math.min(level * .5, x[3]));
+  return Math.max(0, Math.min(level * 2, level + trend * horizon / 60));
+}
+
 export function train(trainRows, testRows) {
   const versions = new Set([...trainRows, ...testRows]
     .map(row => (row.Properties ?? row).ModelVersion).filter(Boolean));
@@ -91,6 +97,10 @@ export function train(trainRows, testRows) {
       validation[horizon][name] = { maeRps: testWindows.reduce((sum, row) => {
         const { x, y } = row.metrics[name];
         return sum + Math.abs(Math.max(0, x.reduce((value, feature, index) => value + feature * weights[index], 0)) - y);
+      }, 0) / testWindows.length,
+      baselineMaeRps: testWindows.reduce((sum, row) => {
+        const { x, y } = row.metrics[name];
+        return sum + Math.abs(baselineRate(x, horizon) - y);
       }, 0) / testWindows.length };
     }
   }
