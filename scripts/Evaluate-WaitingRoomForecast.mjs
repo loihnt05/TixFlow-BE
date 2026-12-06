@@ -9,6 +9,8 @@ export function evaluate(rows) {
     .map(row => ({ ...row, at: Date.parse(row.WindowEndUtc) }))
     .filter(row => Number.isFinite(row.at))
     .sort((a, b) => a.at - b.at);
+  const versions = new Set(samples.map(sample => sample.ModelVersion));
+  if (versions.size > 1) throw new Error('Evaluate one model version at a time');
   const errors = Object.fromEntries(fields.map(field => [field, []]));
   const actuals = Object.fromEntries(fields.map(field => [field, []]));
   let paired = 0;
