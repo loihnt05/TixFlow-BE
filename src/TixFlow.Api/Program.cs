@@ -99,6 +99,8 @@ builder.Services.AddCors(options =>
 });
 
 WebApplication app = builder.Build();
+// Fail startup for an invalid configured shadow model instead of retrying inside the admission loop.
+_ = app.Services.GetRequiredService<TixFlow.Application.WaitingRoom.ITrafficForecaster>();
 // Direct deployments ignore forwarding headers. Enable only with an explicit trusted proxy.
 if (IPAddress.TryParse(app.Configuration["ReverseProxy:KnownProxy"], out _)) app.UseForwardedHeaders();
 app.Use(async (context, next) =>
