@@ -114,6 +114,9 @@ public sealed class PredictiveAdmissionTests
         ForecastRecommendation recommendation = ForecastRecommendationRules.Recommend(10, high);
         Assert.Equal(8, recommendation.TargetGrantsPerSecond);
         Assert.Equal("PREDICTED_HOLD_PRESSURE", recommendation.Reason);
+        Assert.Equal(1, ForecastRecommendationRules.Recommend(1, high).TargetGrantsPerSecond);
+        Assert.Equal("FORECAST_UNAVAILABLE", ForecastRecommendationRules.Recommend(10,
+            high with { HoldsPerSecond = double.NaN }).Reason);
     }
 
     [Fact]
