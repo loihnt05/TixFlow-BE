@@ -51,3 +51,8 @@ groups:
         for: 15s
         labels: {severity: warning}
         annotations: {summary: 'Shadow forecast predicts high waiting room join traffic'}
+      - alert: WaitingRoomForecastUnavailable
+        expr: sum(increase(tixflow_waiting_room_forecast_failures_total{job="api"}[5m])) > 0
+        for: 1m
+        labels: {severity: warning}
+        annotations: {summary: 'Shadow forecast failed; current admission controller remains authoritative'}
