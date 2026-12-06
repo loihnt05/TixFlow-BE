@@ -71,6 +71,9 @@ builder.Services.AddOptions<PredictiveAdmissionOptions>()
         || (!string.IsNullOrWhiteSpace(value.ModelPath)
             && System.Text.RegularExpressions.Regex.IsMatch(value.ModelSha256, "\\A[0-9a-fA-F]{64}\\z")),
         "Predictive model SHA-256 must be 64 hexadecimal characters and requires a model path.")
+    .Validate(value => !value.ShadowEnabled || string.IsNullOrWhiteSpace(value.ModelPath)
+        || !string.IsNullOrWhiteSpace(value.ModelSha256),
+        "A shadow forecast model path requires its reviewed SHA-256 checksum.")
     .ValidateOnStart();
 builder.Services.AddHostedService<WaitingRoomController>();
 builder.Services.AddHostedService<MockPaymentSimulator>();
