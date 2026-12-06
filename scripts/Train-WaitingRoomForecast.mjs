@@ -127,6 +127,8 @@ if (process.argv[1]?.endsWith('Train-WaitingRoomForecast.mjs')) {
     .filter(([name]) => validation[horizon][name].maeRps > validation[horizon][name].baselineMaeRps)
     .map(([name]) => `${horizon}s/${name}`));
   if (regressions.length) throw new Error(`Held-out model is worse than baseline: ${regressions.join(', ')}`);
-  await writeFile(modelPath, JSON.stringify(model, null, 2) + '\n', { flag: 'wx' });
-  console.log(JSON.stringify({ modelVersion: model.version, validation }, null, 2));
+  const modelJson = JSON.stringify(model, null, 2) + '\n';
+  await writeFile(modelPath, modelJson, { flag: 'wx' });
+  const sha256 = createHash('sha256').update(modelJson).digest('hex');
+  console.log(JSON.stringify({ modelVersion: model.version, sha256, validation }, null, 2));
 }
