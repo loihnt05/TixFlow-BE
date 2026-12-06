@@ -77,8 +77,11 @@ builder.Services.AddOptions<PredictiveAdmissionOptions>()
     .Validate(value => value.MinimumObservedHolds is >= 20 and <= 100000
         && (!value.BoundedAutoEnabled || (value.ShadowEnabled
             && !string.IsNullOrWhiteSpace(value.ModelPath)
-            && !string.IsNullOrWhiteSpace(value.ModelSha256))),
-        "Bounded auto requires shadow mode and a pinned model; minimum Hold samples must be at least 20.")
+            && !string.IsNullOrWhiteSpace(value.ModelSha256)
+            && value.CanarySessionIds is { Length: >= 1 and <= 10 }
+            && value.CanarySessionIds.All(id => id != Guid.Empty)
+            && value.CanarySessionIds.Distinct().Count() == value.CanarySessionIds.Length)),
+        "Bounded auto requires shadow mode, a pinned model and 1-10 distinct canary sessions; minimum Hold samples must be at least 20.")
     .ValidateOnStart();
 builder.Services.AddHostedService<WaitingRoomController>();
 builder.Services.AddHostedService<MockPaymentSimulator>();
