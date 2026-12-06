@@ -137,6 +137,7 @@ public sealed class WaitingRoomController(IServiceScopeFactory scopes, ILogger<W
                     int shadowRecommendedBudget = 0;
                     foreach (var policy in active)
                     {
+                        int appliedRate = policy.MaxGrantsPerSecond;
                         if (sample == 0 && policy.AdaptiveEnabled)
                         {
                             AdmissionTrafficWindow traffic = await budgets.ReadWindowAsync(
@@ -146,6 +147,7 @@ public sealed class WaitingRoomController(IServiceScopeFactory scopes, ILogger<W
                             AdmissionAssessment assessment = AdmissionBudgetRules.Assess(signals);
                             AdmissionBudgetDecision decision = await budgets.DecideAsync(policy.EventSessionId,
                                 policy.MaxGrantsPerSecond, assessment, signals, stoppingToken);
+                            appliedRate = decision.EffectiveRate;
                             if (decision.Changed)
                                 await db.Database.ExecuteSqlInterpolatedAsync($"""
                                     INSERT INTO waiting_room_admission_decisions
@@ -177,11 +179,12 @@ public sealed class WaitingRoomController(IServiceScopeFactory scopes, ILogger<W
                                 if (!lastForecastLog.TryGetValue(policy.EventSessionId, out DateTimeOffset lastLog)
                                     || forecastAt - lastLog >= TimeSpan.FromSeconds(30))
                                 {
-                                    logger.LogInformation("ShadowForecast SessionId {SessionId} WindowEndUtc {WindowEndUtc} PreviousJoins {PreviousJoins} LatestJoins {LatestJoins} PreviousStatus {PreviousStatus} LatestStatus {LatestStatus} PreviousHolds {PreviousHolds} LatestHolds {LatestHolds} ForecastJoinsPerSecond {ForecastJoinsPerSecond} ForecastStatusPerSecond {ForecastStatusPerSecond} ForecastHoldsPerSecond {ForecastHoldsPerSecond} ModelVersion {ModelVersion} RecommendedGrantsPerSecond {RecommendedGrantsPerSecond} RecommendationReason {RecommendationReason}",
+                                    logger.LogInformation("ShadowForecast SessionId {SessionId} WindowEndUtc {WindowEndUtc} PreviousJoins {PreviousJoins} LatestJoins {LatestJoins} PreviousStatus {PreviousStatus} LatestStatus {LatestStatus} PreviousHolds {PreviousHolds} LatestHolds {LatestHolds} ForecastJoinsPerSecond {ForecastJoinsPerSecond} ForecastStatusPerSecond {ForecastStatusPerSecond} ForecastHoldsPerSecond {ForecastHoldsPerSecond} ModelVersion {ModelVersion} ConfiguredGrantsPerSecond {ConfiguredGrantsPerSecond} AppliedGrantsPerSecond {AppliedGrantsPerSecond} RecommendedGrantsPerSecond {RecommendedGrantsPerSecond} RecommendationReason {RecommendationReason}",
                                         policy.EventSessionId, forecastAt, windows.Previous.Joins, windows.Latest.Joins,
                                         windows.Previous.StatusReads, windows.Latest.StatusReads,
                                         windows.Previous.Holds, windows.Latest.Holds, oneMinute.JoinsPerSecond,
                                         oneMinute.StatusReadsPerSecond, oneMinute.HoldsPerSecond, oneMinute.ModelVersion,
+                                        policy.MaxGrantsPerSecond, appliedRate,
                                         recommendation.TargetGrantsPerSecond, recommendation.Reason);
                                     lastForecastLog[policy.EventSessionId] = forecastAt;
                                 }
