@@ -9,11 +9,18 @@ export function trainingRows(rows, horizon) {
     .filter(row => row.SessionId && Number.isFinite(Date.parse(row.WindowEndUtc)))
     .map(row => ({ ...row, at: Date.parse(row.WindowEndUtc) }))
     .sort((a, b) => a.at - b.at);
+  const seen = new Set();
+  const unique = samples.filter(row => {
+    const key = `${row.SessionId}:${Math.round(row.at / 30000)}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
   const result = [];
-  for (const sample of samples) {
+  for (const sample of unique) {
     const future = [];
     for (let elapsed = 30000; elapsed <= horizon * 1000; elapsed += 30000) {
-      const found = samples.find(row => row.SessionId === sample.SessionId
+      const found = unique.find(row => row.SessionId === sample.SessionId
         && Math.abs(row.at - sample.at - elapsed) <= 10000);
       if (!found) break;
       future.push(found);
