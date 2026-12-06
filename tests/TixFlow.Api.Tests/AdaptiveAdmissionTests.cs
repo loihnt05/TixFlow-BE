@@ -97,6 +97,26 @@ public sealed class AdaptiveAdmissionTests(AuthApiFactory factory)
     }
 
     [Fact]
+    public async Task PredictiveCapKeepsConfiguredRateAndNeverOverridesStoppedHealth()
+    {
+        IAdmissionBudgetStore budgets = factory.Services.GetRequiredService<IAdmissionBudgetStore>();
+        IDatabase redis = factory.Services.GetRequiredService<IConnectionMultiplexer>().GetDatabase();
+        Guid sale = Guid.NewGuid();
+        var signals = new AdmissionSignals(new(20, 20, 0, 0, 250), 10, 1, true, 0);
+        await redis.HashSetAsync($"wr:adaptive:{sale:D}",
+            [new HashEntry("budget", 10),
+                new HashEntry("updatedAt", DateTimeOffset.UtcNow.AddSeconds(-6).ToUnixTimeMilliseconds())]);
+        AdmissionBudgetDecision capped = await budgets.DecideAsync(sale, 10,
+            new(AdmissionHealth.Healthy, "HEALTHY"), signals, CancellationToken.None, 8);
+        Assert.Equal(10, capped.ConfiguredRate);
+        Assert.Equal(8, capped.EffectiveRate);
+        Assert.Contains("PREDICTIVE_CAP", capped.Reason);
+        AdmissionBudgetDecision stopped = await budgets.DecideAsync(sale, 10,
+            new(AdmissionHealth.Stopped, "BROKER_UNAVAILABLE"), signals, CancellationToken.None, 8);
+        Assert.Equal(0, stopped.EffectiveRate);
+    }
+
+    [Fact]
     public async Task ManagementPolicyPersistsAdaptiveOptInAndKeepsItWhenPaused()
     {
         Guid sale = Guid.NewGuid();
