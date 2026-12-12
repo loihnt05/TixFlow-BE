@@ -3,6 +3,7 @@ using TixFlow.Domain.Booking;
 using TixFlow.Domain.Events;
 using TixFlow.Infrastructure.Persistence;
 using static TixFlow.Api.Modules.Events.InventoryHelpers;
+using static TixFlow.Api.Modules.Events.InventoryResponseMapper;
 
 namespace TixFlow.Api.Modules.Events;
 
