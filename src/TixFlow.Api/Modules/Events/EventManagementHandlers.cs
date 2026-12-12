@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using TixFlow.Domain.Events;
 using TixFlow.Infrastructure.Persistence;
 using static TixFlow.Api.Modules.Events.CatalogManagementHelpers;
+using static TixFlow.Api.Modules.Events.CatalogResponseMapper;
 
 namespace TixFlow.Api.Modules.Events;
 
