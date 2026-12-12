@@ -1,13 +1,4 @@
-using System.Diagnostics;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Options;
 using StackExchange.Redis;
-using TixFlow.Api.Authentication;
-using TixFlow.Application.WaitingRoom;
-using TixFlow.Domain.Booking;
-using TixFlow.Domain.Events;
-using TixFlow.Domain.WaitingRoom;
-using TixFlow.Infrastructure.Persistence;
 using static TixFlow.Api.Modules.WaitingRoom.WaitingRoomHttpHelpers;
 
 namespace TixFlow.Api.Modules.WaitingRoom;
@@ -19,6 +10,7 @@ public static class WaitingRoomModule
         RouteGroupBuilder group = endpoints.MapGroup("/waiting-room")
             .WithTags("Waiting Room")
             .RequireAuthorization("Customer");
+
         group.AddEndpointFilter(async (context, next) =>
         {
             context.HttpContext.Response.Headers.CacheControl = "no-store";
@@ -29,6 +21,7 @@ public static class WaitingRoomModule
                 return Problem(503, "WAITING_ROOM_UNAVAILABLE", true);
             }
         });
+
         group.MapPost("/join", WaitingRoomJoinHandler.JoinAsync)
             .WithSummary("Join or resume the queue for an event session")
             .Produces<WaitingRoomResponse<WaitingRoomJoinData>>(200)
@@ -38,100 +31,29 @@ public static class WaitingRoomModule
             .Produces<WaitingRoomProblem>(403, "application/problem+json")
             .Produces<WaitingRoomProblem>(429, "application/problem+json")
             .Produces<WaitingRoomProblem>(503, "application/problem+json");
-        group.MapGet("/status", StatusAsync)
+
+        group.MapGet("/status", WaitingRoomStatusHandlers.StatusAsync)
             .WithSummary("Read the current queue state and admission token")
             .Produces<WaitingRoomResponse<WaitingRoomStatusData>>(200)
             .Produces<WaitingRoomProblem>(400, "application/problem+json")
             .Produces<WaitingRoomProblem>(404, "application/problem+json")
             .Produces<WaitingRoomProblem>(429, "application/problem+json")
             .Produces<WaitingRoomProblem>(503, "application/problem+json");
-        group.MapDelete("/{queueId:guid}", AbandonAsync)
+
+        group.MapDelete("/{queueId:guid}", WaitingRoomStatusHandlers.AbandonAsync)
             .WithSummary("Leave the queue")
             .Produces(204)
             .Produces<WaitingRoomProblem>(400, "application/problem+json")
             .Produces<WaitingRoomProblem>(404, "application/problem+json")
             .Produces<WaitingRoomProblem>(503, "application/problem+json");
-        group.MapPost("/active/{holdId:guid}/heartbeat", HeartbeatAsync)
+
+        group.MapPost("/active/{holdId:guid}/heartbeat", WaitingRoomStatusHandlers.HeartbeatAsync)
             .WithSummary("Check an active booking slot without extending its Hold deadline")
             .Produces(200)
             .Produces<WaitingRoomProblem>(404, "application/problem+json")
             .Produces<WaitingRoomProblem>(409, "application/problem+json")
             .Produces<WaitingRoomProblem>(503, "application/problem+json");
+
         return endpoints;
-    }
-
-    private static async Task<IResult> StatusAsync(Guid queueId, HttpContext context,
-        IWaitingRoomStore store, AdmissionTokens tokens, WaitingRoomSaleStateCache saleState,
-        TixFlowDbContext db, IWaitingRoomAbuseStore abuse,
-        IOptions<WaitingRoomAbuseOptions> abuseOptions,
-        IOptions<PredictiveAdmissionOptions> predictiveOptions, PredictiveTrafficStore trafficStore,
-        CancellationToken ct)
-    {
-        if (queueId == Guid.Empty) return Problem(400, "QUEUE_ID_REQUIRED");
-        if (abuseOptions.Value.Enabled && !await abuse.CheckStatusAsync(
-                context.User.FindFirst("sub")!.Value, abuseOptions.Value.StatusReadsPerMinute, ct))
-        {
-            context.Response.Headers.RetryAfter = "60";
-            return Problem(429, "WAITING_ROOM_RATE_LIMITED", true);
-        }
-        bool measure = context.RequestServices.GetRequiredService<IConfiguration>()
-            .GetValue<bool>("WaitingRoom:DiagnosticsEnabled");
-        Stopwatch? timer = measure ? Stopwatch.StartNew() : null;
-        QueueEntrySnapshot? entry = await store.GetAsync(queueId, context.User.FindFirst("sub")!.Value, ct);
-        double redisMs = timer?.Elapsed.TotalMilliseconds ?? 0;
-        if (entry is null) return Problem(404, "QUEUE_ENTRY_NOT_FOUND");
-        if (predictiveOptions.Value.ShadowEnabled)
-            await trafficStore.RecordStatusAsync(entry.EventSessionId, ct);
-        timer?.Restart();
-        if (entry.Status is "Waiting" or "Admitted")
-        {
-            bool? saleClosed = await saleState.IsClosedAsync(entry.EventSessionId, db, ct);
-            if (saleClosed != false)
-            {
-                await store.RejectAsync(queueId, context.User.FindFirst("sub")!.Value, ct);
-                entry = await store.GetAsync(queueId, context.User.FindFirst("sub")!.Value, ct);
-            }
-        }
-        double saleDbMs = timer?.Elapsed.TotalMilliseconds ?? 0;
-        if (entry is null) return Problem(404, "QUEUE_ENTRY_NOT_FOUND");
-        string? admissionToken = entry.Status == "Admitted"
-            ? tokens.Issue(entry, context.User.FindFirst("sub")!.Value) : null;
-        if (measure)
-            context.RequestServices.GetRequiredService<ILoggerFactory>()
-                .CreateLogger("TixFlow.WaitingRoom.Diagnostics")
-                .LogInformation("WaitingRoomTiming status RedisMs {RedisMs} SaleDbMs {SaleDbMs}",
-                    redisMs, saleDbMs);
-        return Results.Ok(new { data = new { entry.QueueId, entry.EventSessionId, entry.Status,
-            entry.PositionEstimate, entry.ExpiresAtUnixMs, entry.GrantId, pollAfterMs = PollAfterMs(entry.QueueId),
-            admissionToken } });
-    }
-
-    private static async Task<IResult> AbandonAsync(Guid queueId, HttpContext context,
-        IWaitingRoomStore store, CancellationToken ct)
-    {
-        if (queueId == Guid.Empty) return Problem(400, "QUEUE_ID_REQUIRED");
-        bool found = await store.AbandonAsync(queueId, context.User.FindFirst("sub")!.Value, ct);
-        return found ? Results.NoContent() : Problem(404, "QUEUE_ENTRY_NOT_FOUND");
-    }
-
-    private static async Task<IResult> HeartbeatAsync(Guid holdId, HttpContext context,
-        TixFlowDbContext db, IWaitingRoomStore store, CancellationToken ct)
-    {
-        if (context.Items[LocalUserMiddleware.UserKey] is not TixFlow.Domain.Identity.User user)
-            throw new InvalidOperationException("The authorized local user is unavailable.");
-        var hold = await db.Holds.AsNoTracking()
-            .Where(item => item.Id == holdId && item.UserId == user.Id)
-            .Select(item => new { item.Id, item.EventSessionId, item.AdmissionQueueId,
-                item.Status, item.ExpiresAtUtc })
-            .SingleOrDefaultAsync(ct);
-        if (hold is null || hold.AdmissionQueueId is null) return Problem(404, "ACTIVE_SLOT_NOT_FOUND");
-        if (hold.Status != HoldStatus.Active || hold.ExpiresAtUtc <= DateTimeOffset.UtcNow)
-            return Problem(409, "ACTIVE_SLOT_EXPIRED");
-        if (!await store.ActivateAsync(hold.AdmissionQueueId.Value, hold.EventSessionId,
-                hold.Id, hold.ExpiresAtUtc, ct))
-            await store.RestoreAsync(hold.AdmissionQueueId.Value, hold.EventSessionId,
-                hold.Id, hold.ExpiresAtUtc, ct);
-        return Results.Ok(new { data = new { holdId = hold.Id, queueId = hold.AdmissionQueueId,
-            status = "Active", expiresAtUtc = hold.ExpiresAtUtc } });
     }
 }
