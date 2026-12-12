@@ -1,14 +1,14 @@
-using System.Buffers.Binary;
 using System.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using StackExchange.Redis;
-using TixFlow.Application.WaitingRoom;
 using TixFlow.Api.Authentication;
+using TixFlow.Application.WaitingRoom;
 using TixFlow.Domain.Booking;
 using TixFlow.Domain.Events;
 using TixFlow.Domain.WaitingRoom;
 using TixFlow.Infrastructure.Persistence;
+using static TixFlow.Api.Modules.WaitingRoom.WaitingRoomHttpHelpers;
 
 namespace TixFlow.Api.Modules.WaitingRoom;
 
@@ -209,37 +209,4 @@ public static class WaitingRoomModule
         return Results.Ok(new { data = new { holdId = hold.Id, queueId = hold.AdmissionQueueId,
             status = "Active", expiresAtUtc = hold.ExpiresAtUtc } });
     }
-
-    private static IResult Problem(int status, string code, bool retryable = false) =>
-        Results.Problem(statusCode: status, title: code, detail: code,
-            extensions: new Dictionary<string, object?> { ["code"] = code, ["retryable"] = retryable });
-
-    private static IResult ChallengeProblem(string siteKey) =>
-        Results.Problem(statusCode: 403, title: "WAITING_ROOM_CHALLENGE_REQUIRED",
-            detail: "Complete the verification challenge to join the queue.",
-            extensions: new Dictionary<string, object?>
-            {
-                ["code"] = "WAITING_ROOM_CHALLENGE_REQUIRED", ["retryable"] = false,
-                ["siteKey"] = siteKey
-            });
-
-    // The same client keeps a stable interval while the flash crowd's first polls
-    // are distributed across two seconds instead of landing at one deadline.
-    private static int PollAfterMs(Guid queueId)
-    {
-        Span<byte> bytes = stackalloc byte[16];
-        queueId.TryWriteBytes(bytes);
-        return 3000 + (int)(BinaryPrimitives.ReadUInt32LittleEndian(bytes) % 2001);
-    }
-
-    private sealed record JoinRequest(Guid EventSessionId);
 }
-
-public sealed record WaitingRoomResponse<T>(T Data);
-public sealed record WaitingRoomJoinData(string Mode, Guid? QueueId, string? Status,
-    long? PositionEstimate, int? PollAfterMs);
-public sealed record WaitingRoomStatusData(Guid QueueId, Guid EventSessionId, string Status,
-    long? PositionEstimate, long ExpiresAtUnixMs, Guid? GrantId, int PollAfterMs,
-    string? AdmissionToken);
-public sealed record WaitingRoomProblem(string? Type, string? Title, int? Status,
-    string? Detail, string? Code, bool? Retryable, string? TraceId);
