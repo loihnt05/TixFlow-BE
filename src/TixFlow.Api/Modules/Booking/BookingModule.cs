@@ -20,7 +20,7 @@ using StackExchange.Redis;
 
 namespace TixFlow.Api.Modules.Booking;
 
-public static class BookingModule
+public static partial class BookingModule
 {
     private const string CreateHoldScope = "createHold:collection";
     private static readonly JsonSerializerOptions JsonOptions = CreateJsonOptions();
@@ -1237,81 +1237,4 @@ public static class BookingModule
         options.Converters.Add(new JsonStringEnumConverter());
         return options;
     }
-
-    public sealed record CreateHoldRequest(Guid EventSessionId, IReadOnlyList<HoldSelectionRequest> Items, HoldQuote? Quote = null);
-    public sealed record HoldQuote(decimal TotalAmount, string Currency, int HoldDurationMinutes);
-
-    public sealed record HoldSelectionRequest(
-        Guid TicketTypeId,
-        InventoryMode InventoryMode,
-        int Quantity,
-        IReadOnlyList<Guid>? SeatIds);
-
-    public sealed record CancelHoldRequest(string Reason);
-
-    private sealed record CanonicalHoldRequest(Guid EventSessionId, IReadOnlyList<CanonicalHoldItem> Items, HoldQuote? Quote);
-
-    private sealed record CanonicalHoldItem(
-        Guid TicketTypeId,
-        InventoryMode InventoryMode,
-        int Quantity,
-        IReadOnlyList<Guid> SeatIds);
-
-    private sealed class MutableCanonicalItem(
-        Guid ticketTypeId,
-        InventoryMode inventoryMode,
-        int quantity,
-        List<Guid> seatIds)
-    {
-        public Guid TicketTypeId { get; } = ticketTypeId;
-        public InventoryMode InventoryMode { get; } = inventoryMode;
-        public int Quantity { get; set; } = quantity;
-        public List<Guid> SeatIds { get; } = seatIds;
-    }
-
-    private sealed record SessionLockReference(Guid Id, Guid EventId);
-
-    private sealed record IdempotencyClaim(IdempotencyRecord Record, bool IsNew);
-
-
-    private sealed record HoldDto(
-        Guid Id,
-        Guid EventSessionId,
-        HoldStatus Status,
-        string Currency,
-        decimal TotalAmount,
-        DateTimeOffset ExpiresAtUtc,
-        DateTimeOffset CreatedAtUtc,
-        DateTimeOffset UpdatedAtUtc,
-        Guid? OrderId,
-        IReadOnlyList<HoldItemDto> Items,
-        long Version);
-
-    private sealed record HoldItemDto(
-        Guid Id,
-        Guid TicketTypeId,
-        InventoryMode InventoryMode,
-        int Quantity,
-        decimal UnitPrice,
-        decimal LineTotal,
-        IReadOnlyList<Guid> SeatIds,
-        int MaxPerOrderSnapshot);
-
-
-    private class BookingProblemException(
-        int status,
-        string code,
-        string detail,
-        bool retryable = false) : Exception(detail)
-    {
-        public int Status { get; } = status;
-        public string Code { get; } = code;
-        public string Detail { get; } = detail;
-        public bool Retryable { get; } = retryable;
-    }
-
-    private sealed class PersistedBookingProblemException(
-        int status,
-        string code,
-        string detail) : BookingProblemException(status, code, detail);
 }
