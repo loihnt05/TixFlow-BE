@@ -42,7 +42,7 @@ public static class CatalogManagementModule
 
         management.MapGet("/orders", ManagementReportingHandlers.GetManagedOrdersAsync);
         management.MapGet("/attendees", ManagementReportingHandlers.GetManagedAttendeesAsync);
-        management.MapGet("/analytics", ManagementReportingHandlers.GetManagedAnalyticsAsync);
+        management.MapGet("/analytics", ManagedAnalyticsHandler.GetManagedAnalyticsAsync);
 
         return endpoints;
     }
