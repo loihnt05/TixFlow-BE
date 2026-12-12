@@ -17,6 +17,7 @@ test -s "$destination/keys.tar.gz.partial"
 tar -tzf "$destination/keys.tar.gz.partial" > /dev/null
 mv "$destination/keys.tar.gz.partial" "$destination/keys.tar.gz"
 (cd "$destination" && sha256sum ./*.dump ./*.tar.gz > SHA256SUMS)
+python3 deploy/scripts/verify-backup.py --backup "$destination" > /dev/null
 date -u +%FT%TZ > "$destination/completed-at.txt"
 printf '%s\n' "$destination"
 # Retention is intentionally non-destructive: keep all sets until off-host verification.

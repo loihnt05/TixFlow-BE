@@ -1,0 +1,114 @@
+# Các phase còn lại của TixFlow
+
+Đối chiếu ngày 27/11/2026. Tài liệu nguồn: [checklist nghiệm thu](checklist-nghiem-thu-va-trien-khai.md), `CHECKLIST-KE-HOACH-TIXFLOW.md` ở workspace cha, [ghi chú Waiting Room](virtual-waiting-room-tixflow.md) và [báo cáo bước 9](virtual-waiting-room-phase-9.md). Các checklist cũ mô tả trạng thái tại ngày lập; dấu `[x]` hoặc tỷ lệ phần trăm không thay cho kết quả chạy trên source hiện tại. Chỉ chuyển phase khi có kết quả thực tế và evidence của phase đó.
+
+| Thứ tự | Phase nhỏ | Đầu việc còn phải đóng | Điều kiện chuyển bước | Trạng thái |
+| --- | --- | --- | --- | --- |
+| 01 | Hợp đồng API–frontend | Chốt lọc/paging catalog; chuẩn hóa ProblemDetails, retry và trạng thái lỗi UI (`APP-02..06`, `APP-07/08`) | Typecheck/build frontend; test response 400/401/403/404/409/422/5xx; ghi rõ filter client/server | Mã/build đạt, chờ browser |
+| 02 | Giao diện quản trị | Đối chiếu Orders, Attendees, Analytics, check-in, tiền tệ/ngày giờ (`APP-21..28`) | Mọi số liệu đọc DB; check-in lặp có thông báo và refresh giữ trạng thái | Sửa UI 02A đã build, chờ E2E |
+| 03 | Tài khoản và dữ liệu nghiệm thu | Chuẩn bị 2 Customer, 2 Organizer, Admin; seed demo có version, ngày còn hiệu lực (`AUTH-01..04`, `DATA-01..11`) | Tái tạo fixture, không trùng ID, đúng quyền sở hữu; lưu manifest không chứa secret | Fixture refresh và 5 tài khoản Keycloak đạt local; còn ownership/DB mới |
+| 04 | E2E xác thực | Login, refresh, logout, quyền và ownership (`AUTH-05..15`) | Ma trận browser/API có Actual và evidence, không rò dữ liệu giữa user | API 10/10 ca 401/403; chờ browser/ownership |
+| 05 | E2E mua vé | Catalog → Hold → payment → QR → check-in, race/expiry/restart (`APP-07..20`) | UI, API và DB khớp; `oversold=0`; có evidence payment fail và tranh vé | 4 kịch bản runner API đạt local; chờ browser/check-in/race |
+| 06 | Waiting Room capacity | Giới hạn grant đồng thời theo Redis; migration và quản trị policy | Test Redis/PostgreSQL đa replica và fail closed chạy qua | Test tích hợp 18/18 đạt 29/11; chưa chuyển thứ tự vì 05 còn cổng live |
+| 07 | Waiting Room active session | Giữ slot từ Hold qua checkout, heartbeat/timeout, giải phóng đúng một lần | `ActiveUsers ≤ Capacity` dưới tranh chấp/restart; không rò slot | Chờ 06 |
+| 08 | Admission thích ứng | Budget theo latency/lỗi/tải, hysteresis và metric quyết định; kiểm tra chống bot/bypass | Fault injection giảm/dừng grant và phục hồi có kiểm soát | Chờ 07 |
+| 09 | Tải và độ tin cậy | Soak 30 phút; đối chứng Active/Disabled 5.000 join, 1.000 admission, 3 replica; Redis/network failover (`PERF-SOAK`, `PERF-WR`) | Raw k6, invariant, SLO đã khóa, báo cáo tái lập; không gọi local benchmark là production | 6 run quy mô đích đạt tính đúng, soak đạt; hai run vượt gate độ trễ, còn failover triển khai |
+| 09A | AI dự báo tải Waiting Room | Dự báo join/status/Hold theo suất diễn, cảnh báo sớm và đề xuất grant rate có giới hạn; Shadow → Advisory → BoundedAuto | So với controller hiện tại trên cùng workload; đạt chất lượng dự báo, SLO, invariant, fallback và rollback theo [spec](ai-predictive-admission-spec.md) | Có mã BoundedAuto giới hạn 20%, mặc định tắt; chưa có model nghiệm thu hoặc canary production |
+| 10 | AI provider thật | Seed/case đồng nhất, 20 case, chấm semantic/tool/latency/cost, test hội thoại (`AI-01..20`) | Có provider response thật, bảng chấm thủ công và evidence; key ngoài Git | Đã chuẩn bị case từ acceptance seed và evaluator offline; chờ key, JWT, catalog live và chấm tay |
+| 11 | VPS và vận hành | DNS/TLS, image digest, smoke, backup/restore toàn stack, rollback, alert (`VPS-01..32`) | HTTPS và E2E chạy trên VPS; RTO/RPO thực đo; operator nhận alert | Đã thêm verifier backup/key archive và test offline; chờ 09, 10 và VPS |
+| 12 | Bàn giao khóa luận | OpenAPI/snapshot/manifest, báo cáo 6 chương, video 8–12 phút, slide (`FINAL-01..10`) | Mọi số liệu truy về raw evidence/source; demo khớp bản triển khai | Chờ 11 |
+
+## Phase 01 đang thực hiện
+
+- [x] Chốt `/events` tải đủ trang API (`limit=100` mỗi request) rồi lọc/paging ở client cho bộ catalog demo. Bỏ trần 1.000 event vô tình của route và báo lỗi khi response trang đầu sai cấu trúc. Không tuyên bố từng filter UI đã được gửi vào `GET /api/v1/events`. Đường API hỗ trợ `q`, `category`, `location`, `dateFrom`, `dateTo`, `status`, `sortBy`, `page`, `limit` cho client khác. Khi catalog lớn hoặc phép đo thấy tải all-page không đạt, chuyển UI sang lọc/paging server ở một phase tối ưu riêng.
+- [x] Sửa mặc định `ApiError.retryable` cho HTTP 5xx; `REQUEST_IN_PROGRESS` 409 vẫn retry được; giá trị `retryable` từ server có quyền ưu tiên.
+- [x] Đồng bộ `node_modules` với `package-lock.json`: Next cài đúng 16.4.6. `npm audit fix` cập nhật `postcss-selector-parser` 6.1.4 → 6.1.6 trong lockfile; audit còn 0 cảnh báo. `npm run lint` và production `npm run build` đều đạt trên máy hiện tại.
+- [x] Sửa slug event không tồn tại trả HTTP 404 trước khi Next.js stream trang. Trên bản production local ngày 05/12/2026, `/events` và `/events/acceptance-last-ga-seat` trả 200, `/events/does-not-exist-acceptance` trả 404 với trang `Page not found — TixFlow`; `npm run lint` và `npm run build` đạt.
+- [ ] Kiểm tra các trạng thái lỗi và 404 bằng browser ở cả desktop/mobile, với backend thật. Ghi Actual/Evidence theo mẫu trong checklist.
+
+## Cổng môi trường hiện tại
+
+Ngày 05/12/2026, stack Docker project `tixflow-acceptance` đã khởi động healthy với `POSTGRES_DB=tixflow_acceptance`: API `/health` 200, Keycloak discovery và 4 kịch bản booking API đạt local. Host HTTP cần quyền truy cập localhost ngoài sandbox. [Báo cáo và raw evidence](reports/acceptance-local-20261205.md). Các mục browser, AI key và VPS vẫn chưa nghiệm thu; không suy PASS từ mã hoặc kết quả local sang production.
+
+## Kiểm kê trước Phase 02
+
+`organizer-view.tsx` hiện gọi trực tiếp các API management `events`, `orders`, `attendees`, `analytics`; check-in gửi `POST /api/v1/check-ins`, xử lý lỗi vé đã dùng và đọc lại dữ liệu sau thành công. Backend có đúng các route đó. Vì vậy các dòng APP-21..24 trong checklist cũ là việc **nghiệm thu bằng dữ liệu thật**, không phải viết lại toàn bộ màn hình. Cần chạy E2E qua tài khoản Organizer và đối chiếu DB trước khi tick.
+
+### 02A — Check-in và lọc theo sự kiện
+
+- [x] Khi đổi sự kiện trong Organizer, chỉ giữ `manualSessionId` nếu session đó vẫn thuộc sự kiện đang chọn; nếu không, chọn session đầu hợp lệ. Không gửi check-in nhầm sang session của sự kiện trước.
+- [x] Sau check-in thành công, nếu tải lại danh sách lỗi, UI báo rõ check-in đã lưu và hướng dẫn làm mới; không hiển thị như thao tác check-in thất bại.
+- [x] `npm run lint` và `npm run build` đạt trên Next 16.4.6.
+- [ ] Dùng Organizer thật check-in một vé Issued, quét lặp, đổi bộ lọc sự kiện rồi check-in; refresh trang và đối chiếu API/DB. Đây là cổng để đóng 02A.
+
+### 02B — Số liệu và trang Admin
+
+- [x] Admin check-in cập nhật vé từ response API; nếu tải lại dashboard thất bại sau khi check-in đã lưu, UI không báo nhầm thao tác check-in thất bại.
+- [ ] Đối chiếu Orders, Attendees, Analytics với DB cho từng Organizer và Admin; xác nhận ownership, trạng thái hủy và khung ngày Asia/Ho_Chi_Minh.
+- [ ] Kiểm tra các màn Admin cần cho demo và ghi rõ phạm vi quên mật khẩu/SMTP theo `APP-25..27`.
+
+## Phase 03A — Làm mới fixture nghiệm thu
+
+- [x] Script `Invoke-DemoAcceptanceRefresh.ps1` chỉ dùng database `tixflow_acceptance`, yêu cầu anchor UTC và tạo manifest SHA-256 sau khi SQL thành công.
+- [x] SQL v2 giữ ID fixture, chỉ cập nhật cửa sổ bán và thời gian hai session; cùng anchor có thể chạy lại, đổi anchor hoặc refresh lần đầu sau khi đã có Hold thì từ chối.
+- [x] Sau seed, truy vấn kiểm tra chỉ đọc đếm row thực tế và xác nhận liên kết, lịch, tồn kho; manifest chỉ được tạo sau khi mọi invariant đạt, kèm actual counts và hash của SQL kiểm tra.
+- [x] Chạy trên DB nghiệm thu cách ly hiện có (102 event, 0 Hold/Order), anchor `2026-12-05T00:00:00Z`: 2 fixture đủ row/invariant, có manifest. Chạy lại cùng anchor `INSERT 0`, `UPDATE 0`; sai DB `postgres` và đổi anchor đều bị từ chối. [Evidence](reports/acceptance-local-20261205.md).
+- [ ] Chưa thử refresh lần đầu trên DB sạch đã có Hold; chưa tạo lại toàn bộ acceptance stack/volume từ đầu để nghiệm thu khả năng tái tạo fixture.
+
+## Phase 03B — Tài khoản và dữ liệu có quyền sở hữu
+
+- [x] Gắn metadata fixture vào các ca AI có ID/ngày cố định; `Evaluate-Phase11.py --preflight-only` đọc catalog công khai, xác nhận event/session/ticket type còn hợp lệ trước khi đánh giá provider. Ca hết hạn hoặc thiếu dữ liệu dừng sớm; chưa tuyên bố DATA-09 đạt khi chưa chạy với DB thật.
+- [x] Thêm `scripts/Test-AcceptanceAccounts.ps1` để đọc `/users/me` bằng 5 JWT test, xác nhận role đơn, trạng thái Active và `id`/`sub`/email riêng biệt; chỉ sau khi tất cả đạt mới ghi manifest không có token vào `artifacts/acceptance/accounts-*`.
+- [x] Thêm `scripts/Test-AcceptanceOwnership.ps1` để kiểm tra ma trận GET của hai event và hai order thuộc bốn người khác nhau; chỉ lưu mã HTTP/ID sau khi 14 kiểm tra 200/403/404 đạt. Chưa chạy vì cần tài khoản và dữ liệu API thật.
+- [x] Tạo 2 Customer, 2 Organizer và 1 Admin trên Keycloak test; API `/users/me` xác nhận 5 `sub`/email/ID riêng biệt và một role đúng mỗi người. `Test-AcceptanceAccounts.ps1` đạt; manifest không chứa token. Realm cũ được bổ sung client dev-login và role scope từ source. [Evidence](reports/acceptance-local-20261205.md).
+- [x] Tạo Hold/Order/Payment/Ticket qua API thật ở 4 kịch bản runner; đối chiếu DB với Paid/Succeeded/Ticket và PendingPayment/Failed/0 Ticket, kho GA một vé `sold=1` sau Purchase.
+- [ ] Tạo dữ liệu owner cho hai Organizer và Customer để chạy ma trận ownership; đồng bộ fixture hiện tại với bộ đánh giá AI và chạy preflight live.
+
+## Phase 04 — Chuẩn bị kiểm tra xác thực và quyền
+
+- [x] Account UI remount dữ liệu hồ sơ, order, ticket và QR khi `sub` đổi; frontend lint và production build đạt. Cần đổi tài khoản thật trong browser để nghiệm thu AUTH-14.
+- [x] Probe tài khoản kiểm tra claim JWT (`iss`, `aud`, `exp`, role, `sub`) với `/users/me`; API xác thực chữ ký. Ngày 05/12 đã chạy với 5 token Keycloak thật trên stack nghiệm thu local.
+- [x] Probe GET không token/token sai/sai role cho 401/403 đã chạy 10/10 trên API local; ma trận ownership Hold/Ticket/QR của người khác vẫn chưa đủ fixture để chạy.
+- [x] Probe public config xác nhận frontend origin, callback/logout, CORS, discovery và realm import; trạng thái realm đang chạy vẫn phải kiểm tra bằng login browser.
+- [x] `Test-AcceptanceAuthAccess.ps1` trên stack local đạt 10/10 trường hợp API 401/403 với token Keycloak thật. [Evidence](reports/acceptance-local-20261205.md).
+- [ ] Chạy AUTH-05..15 với 5 tài khoản test, ghi Actual/evidence và kiểm tra refresh, logout, đổi tài khoản, mất kết nối Keycloak/API trong browser. Không xem các probe tĩnh là nghiệm thu.
+
+## Phase 05 — Runner giao dịch GA
+
+- [x] Chia mã thành HTTP/polling, catalog, Hold, checkout, payment, ticket/QR, check-in, cancellation và CLI; mỗi phần có commit riêng.
+- [x] 12 test ngoại tuyến kiểm tra logic runner đã đạt; báo cáo giữ ID và HTTP evidence khi lỗi, không chứa token/QR.
+- [x] Bốn kịch bản `purchase`, `cancel`, `failed`, `timeout` đạt trên API/DB local với token Keycloak thật; runner ghi báo cáo không có JWT/QR và DB xác nhận trạng thái Order/Payment/Ticket/tồn kho. [Evidence](reports/acceptance-local-20261205.md).
+- [x] Sau hai ca Failed/Timeout, Worker chuyển cả hai Hold sang `Expired` và trả tồn kho ticket type về `held_quantity=0`; đã đối chiếu trực tiếp trên DB local. Ca expiry/restart có kiểm soát vẫn còn mở.
+- [ ] Check-in trong cửa thời gian hợp lệ; fixture hiện tại bắt đầu 06/01/2027 nên chưa dùng `--checkin`.
+- [ ] Browser E2E, reserved seats, tranh vé, hết hạn, restart, invariant DB dưới tranh chấp và Waiting Room vẫn chưa nghiệm thu. Không chuyển các mục này sang PASS từ test giả lập.
+
+## Phase 06 — Xác minh capacity trên dịch vụ cô lập (29/11/2026)
+
+- [x] Chạy `dotnet test tests/TixFlow.Api.Tests/TixFlow.Api.Tests.csproj -c Release --no-build --filter 'FullyQualifiedName~WaitingRoomTests|FullyQualifiedName~WaitingRoomResilienceTests' --logger 'trx;LogFileName=waiting-room-phase06-20261129.trx' --logger 'console;verbosity=minimal'` với Testcontainers PostgreSQL, Redis và RabbitMQ. Kết quả 18 passed, 0 failed, 0 skipped; TRX tại `tests/TixFlow.Api.Tests/TestResults/waiting-room-phase06-20261129.trx` (SHA-256 `26707C36DA100857DE6A7E4B3BB129D56FD3C7BE27D027ED3B59FCBD526EC03C`, artifact local bị `.gitignore` loại khỏi Git).
+- [x] Bộ test đã chạy các trường hợp grant đồng thời giữ giới hạn 2 và 3 slot, hai API host dùng chung Redis, policy version/audit, FIFO sau restart và fail closed khi Redis không sẵn sàng.
+- [x] Lượt đầu 17/18: test policy audit đọc cùng response body hai lần và gặp `ObjectDisposedException`; sửa test để đọc mỗi response một lần. Chạy riêng test đó 1/1 đạt, rồi chạy lại toàn bộ 18/18 đạt.
+- [ ] Chưa có lượt E2E với browser, tài khoản Keycloak nghiệm thu và stack nghiệp vụ đang chạy; Phase 05 vẫn là cổng chuyển bước. Kết quả Testcontainers này không thay cho đo tải 3 replica/soak hoặc nghiệm thu production.
+
+## Phase 09 — Kiểm tra ba replica và tải quy mô đích (03/12/2026)
+
+- [x] Runner Waiting Room hỗ trợ ba API replica qua Nginx với tổng budget API xấp xỉ 2 CPU/1 GiB. Compose `config --quiet` đạt; một cặp Active/Disabled dùng cùng image, dataset, 100 join/1 giây và 50 vé đạt cổng tính đúng: 50 Paid/Ticket, 50 conflict, 0 lỗi kỹ thuật, 0 dropped iteration, `oversold=0`, queue rỗng. [Báo cáo và giới hạn](reports/waiting-room-phase09-20261202.md).
+- [x] Decision telemetry của admission thích ứng giữ 7 ngày; controller xóa row cũ mỗi giờ, migration 019 thêm index theo thời gian. Test tích hợp xác nhận row 8 ngày bị xóa, row 6 ngày được giữ.
+- [ ] Active Hold p95 của smoke ba replica là 3.838 ms, vượt ngưỡng local 3.000 ms đã khóa cho campaign 100 join trước đó. Smoke script `passed=true` chỉ kiểm tra HTTP/invariant, không phải đạt SLO. Cần chốt workload/SLO riêng trước campaign quy mô đích và điều tra tranh chấp Hold.
+- [x] Ba cặp Active/Disabled độc lập, đảo thứ tự, cùng image/harness/dataset/tài nguyên: cả sáu có 5.000 join `200`, 0 lỗi kỹ thuật, 0 oversell và queue rỗng; mỗi Active có 1.000 admission, 4.000 abandon, 50 Hold và 950 conflict. [Báo cáo quy mô đích](reports/waiting-room-phase09-scale-20261203.md) và raw local ghi số liệu từng run.
+- [ ] Gate độ trễ của campaign quy mô đích không đạt: Active cặp 2 status p95 619 ms >500 ms, Active cặp 3 join p95 38,61 s >30 s. Không dùng median hoặc pilot đạt để che hai lần vượt ngưỡng; cần điều tra tail latency và chạy lại campaign đã khóa trước khi đóng Phase 09.
+- [x] Pilot chẩn đoán Active ngày 05/12 ghi thời gian k6/Nginx/API và ghép correlation ID cho 5.000 join, 11.268 status. Tính đúng đạt; Join p95 19,49 s nhưng Status p95 885 ms vẫn vượt gate 500 ms. Các chặng đồng bộ identity và đọc DB chờ nhiều giây dù thời gian thực thi SQL trung bình dưới 1 ms; chưa xác định nguyên nhân cuối. [Báo cáo chẩn đoán](reports/waiting-room-phase09-diagnostics-20261205.md). Đây không phải cặp nghiệm thu mới.
+- [x] Soak Active 30 phút: 1.000 join/admission, 50 Hold/Paid/Ticket, 950 conflict, 0 lỗi kỹ thuật/invariant; status p95 7,82 ms, Hold p95 23,69 ms, join→decision p95 5,22 s, Paid→Ticket p95 1,09 s đều đạt gate soak. Raw và audit trong artifact local, số liệu ở [báo cáo quy mô đích](reports/waiting-room-phase09-scale-20261203.md).
+- [x] Regression backend `Category!=Baseline` 156/156 đạt trên source cuối; test Redis stop/restart bổ sung kiểm tra grant thất bại trong outage rồi hồi phục FIFO. TRX SHA-256 và failure-mode coverage ở báo cáo quy mô đích.
+- [ ] Diễn tập mất mạng thực tế, PostgreSQL suy giảm và rollout/rollback trên môi trường triển khai còn mở. Test tích hợp Redis restart, controller restart và endpoint không sẵn sàng kiểm tra các failure mode tương ứng nhưng không thay cho diễn tập triển khai.
+
+## Phase 10 — Chuẩn bị đánh giá AI provider thật (03/12/2026)
+
+- [x] `Prepare-Phase10Cases.py` sinh đúng 20 case và hai hội thoại từ manifest acceptance refresh v2, kiểm tra anchor UTC, invariant và SHA-256 seed; ngày/ID không còn cố định theo baseline cũ. `Evaluate-Phase11.py` nhận case manifest, kiểm tra cấu trúc và preflight catalog trước provider call. [Hướng dẫn Phase 10](phase-10-ai-provider-preparation.md).
+- [x] Evaluator giữ conversation token trong bộ nhớ, không ghi JWT/confirmation token, lưu p50/p95/p99, lỗi/fallback, tool heuristic và ô chấm semantic riêng. Offline Python container: 6/6 test và validation template 20 case đạt.
+- [ ] Chưa có `OPENAI_API_KEY`, Customer JWT hay API local; chưa chạy acceptance seed/preflight trên DB thật, provider response, chấm tay, token usage/chi phí thực hoặc browser hội thoại. Không đóng Phase 10 từ kết quả offline.
+
+## Phase 11 — Chuẩn bị vận hành không có VPS (03/12/2026)
+
+- [x] `verify-backup.py` kiểm tra SHA-256 hai DB dump và archive key, chặn traversal/symlink/key sai trước khi restore; backup chỉ đánh dấu complete sau verifier. Restore drill ghi rõ key archive đã kiểm tra nhưng chưa phục hồi key volume. [Báo cáo phạm vi](phase-11-operations-preparation.md).
+- [x] Offline deployment tests 9/9 đạt; hai Bash script sửa đổi qua syntax check Linux.
+- [ ] Chưa có VPS/DNS/SSH; HTTPS, browser E2E, backup off-host, restore toàn stack, RTO/RPO, rollback và alert tới operator chưa được đo. Phase 09/10 vẫn còn gate riêng.

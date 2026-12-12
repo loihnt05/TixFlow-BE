@@ -26,3 +26,33 @@ groups:
         for: 5m
         labels: {severity: warning}
         annotations: {summary: 'RabbitMQ backlog persists for 5 minutes'}
+      - alert: WaitingRoomQueueBacklog
+        expr: max(tixflow_waiting_room_queue_depth{job="api"}) > 100
+        for: 5m
+        labels: {severity: warning}
+        annotations: {summary: 'Waiting room queue remains above 100 entries'}
+      - alert: WaitingRoomControllerStalled
+        expr: max(tixflow_waiting_room_active_policies{job="api"}) > 0 and time() - max(tixflow_waiting_room_controller_last_success_seconds{job="api"}) > 30
+        for: 1m
+        labels: {severity: critical}
+        annotations: {summary: 'Active waiting room controller has not completed a loop for 30 seconds'}
+      - alert: WaitingRoomControllerErrors
+        expr: sum(increase(tixflow_waiting_room_controller_failures_total{job="api"}[5m])) > 0
+        for: 2m
+        labels: {severity: warning}
+        annotations: {summary: 'Waiting room controller encountered an error'}
+      - alert: WaitingRoomAdaptiveAdmissionStopped
+        expr: max(tixflow_waiting_room_adaptive_stopped_policies{job="api"}) > 0
+        for: 2m
+        labels: {severity: warning}
+        annotations: {summary: 'At least one adaptive waiting room has stopped admission'}
+      - alert: WaitingRoomForecastHighTraffic
+        expr: max(tixflow_waiting_room_forecast_alert_policies{job="api"}) > 0
+        for: 15s
+        labels: {severity: warning}
+        annotations: {summary: 'Shadow forecast predicts high waiting room join traffic'}
+      - alert: WaitingRoomForecastUnavailable
+        expr: sum(increase(tixflow_waiting_room_forecast_failures_total{job="api"}[5m])) > 0
+        for: 1m
+        labels: {severity: warning}
+        annotations: {summary: 'Shadow forecast failed; current admission controller remains authoritative'}

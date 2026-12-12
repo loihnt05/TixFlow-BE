@@ -1,5 +1,7 @@
 # Phase 12 Deploy VPS và hardening
 
+Cập nhật chuẩn bị Phase 11 theo kế hoạch các phase còn lại: [kiểm tra backup/key archive ngày 03/12/2026](phase-11-operations-preparation.md). Các kết quả local bên dưới là lịch sử tại ngày ghi; chưa có VPS để nghiệm thu deployment.
+
 Ngày chuẩn bị: 23/10/2026. Theo yêu cầu hiện tại, phase này bàn giao **bộ setup sẵn**; người dùng sẽ điền VPS, SSH user, domain và registry sau. Chưa tạo VPS, kết nối SSH, đổi DNS, cấp chứng chỉ thật hay publish image. Không đánh dấu các gate vận hành trên VPS là đã hoàn thành.
 
 ## Thành phần đã chuẩn bị
@@ -94,7 +96,7 @@ bash deploy/scripts/backup.sh
 bash deploy/scripts/restore-drill.sh /opt/tixflow/backend/backups/<timestamp>
 ```
 
-Backup dùng pg_dump custom format, kiểm tra TOC, tar khóa QR/Data Protection và SHA-256 trước khi đánh dấu complete. Database dump nhất quán theo snapshot từng DB; hai database không tạo thành snapshot phân tán. Khi deploy, ứng dụng đã dừng; backup định kỳ chạy online. Backup DB và khóa cùng bộ để không mất khả năng đọc ảnh QR/vé cũ.
+Backup dùng pg_dump custom format, kiểm tra TOC, tar khóa QR/Data Protection và SHA-256 trước khi đánh dấu complete. Verifier mới kiểm tra thêm cấu trúc archive/key và từ chối entry nguy hiểm; `restore-drill.sh` gọi nó trước khi tạo DB tạm. Database dump nhất quán theo snapshot từng DB; hai database không tạo thành snapshot phân tán. Khi deploy, ứng dụng đã dừng; backup định kỳ chạy online. Backup DB và khóa cùng bộ để không mất khả năng đọc ảnh QR/vé cũ.
 
 Restore drill tạo DB tên `restore_drill_*`, restore cả hai dump lần lượt, kiểm tra inventory/seat invariant và bảng realm, rồi chỉ xóa DB tạm do chính script tạo. Không restore đè DB live. File `restore-drill.json` lưu thời gian restore database và tuổi backup thực tế; đây chưa phải RTO toàn hệ thống hoặc bằng chứng đăng nhập lại thành công. Thực hiện thêm smoke API/browser trên môi trường phục hồi cách ly để đo RTO/RPO vận hành.
 

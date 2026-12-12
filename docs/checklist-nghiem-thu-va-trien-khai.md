@@ -85,6 +85,18 @@ Kết quả lượt 03/11/2026: APP-01 PASS (smoke môi trường đang chạy),
 
 Mỗi dòng cần chạy bằng browser và đối chiếu API; kiểm tra DB bằng query chỉ đọc trên môi trường test khi cần xác nhận invariant. Tên field/body lấy từ OpenAPI hiện tại, không tự tạo contract thứ hai.
 
+**Tiến độ 09/11/2026:** đã tạo DB riêng `tixflow_acceptance`, migrate và nạp [demo-acceptance-v1.sql](../database/demo-acceptance-v1.sql). DB hiện có 12 Published, 1 Draft, 1 Cancelled; fixture `LASTGA` còn 1/1 và `RESERVED` có 2 ghế, chưa phát sinh Hold/Order. Frontend đã bỏ catalog fixture và checkout giả, nhưng chưa có evidence đầy đủ từ browser đến DB cho APP-07–APP-20. Không đánh dấu các dòng này đạt chỉ dựa trên seed hoặc type-check.
+
+API build từ source hiện tại đã chạy với DB này: `/health` = 200, `/events?page=1&limit=100` trả `total=12`, hai slug `acceptance-last-ga-seat`/`acceptance-reserved-seat` trả giá lần lượt 100.000/200.000 VND, availability 1 và 2 ghế; tìm chuỗi không tồn tại trả `total=0`. Frontend `tsc --noEmit` đạt. Lần tải trang chi tiết từ Next dev trên `localhost:3000` bị timeout 30 giây; lần thử lại cũng không nhận response, nên APP-07/08 vẫn cần kiểm tra browser. Các case giao dịch APP-09–APP-20 cần tài khoản Customer/Organizer thật, request qua UI và đối chiếu DB; chưa có evidence đó.
+
+**Bổ sung 10/11/2026:** timeout do Next dev trong sandbox không truy cập được API localhost. Chạy Next dev cùng quyền truy cập localhost đã trả HTTP 200 cho `/events` và hai trang seed; HTML chứa đúng tên sự kiện DB. URL sự kiện không tồn tại hiển thị trang not-found nhưng phản hồi HTML có HTTP 200 (cần sửa hoặc xác nhận cơ chế streaming của Next trước khi đạt APP-08). UI `/events` hiện lọc/paging trên danh sách 100 event đã tải, chưa gửi từng filter tới API như APP-07 yêu cầu. Realm seed không có tài khoản Customer/Organizer thử nghiệm, nên APP-09–APP-20 vẫn thiếu luồng đăng nhập và giao dịch thật.
+
+**Catalog mở rộng 10/11/2026:** đã nạp `database/demo-catalog-expanded-v1.sql` vào DB riêng `tixflow_acceptance`: thêm 60 event/session/ticket type/inventory; tổng cộng 66 Published, 4 Draft, 4 Cancelled. 60 slug mới là duy nhất, tổng capacity của vé mới là 17.610. Chạy lại seed thêm 0 row (idempotent). Đây là chuẩn bị dữ liệu cho APP-07/08, chưa thay thế kiểm thử browser/API/DB.
+
+Dataset này cũng đã nạp vào DB local `tixflow` đang phục vụ frontend: API `/events?page=1&limit=100` trả 64 Published (54 event mới), detail slug `demo-02-local-flavours` trả giá 225.000 VND; HTML `/events` của frontend trả 200 và có sự kiện mới. Không seed order/payment/ticket giả.
+
+**Lịch tương lai 10/11/2026:** đã nạp `database/demo-future-calendar-v1.sql` vào DB local và nghiệm thu: thêm 14 event Published, 14 session OnSale, 14 loại vé và 14 inventory, tổng capacity 2.450 vé, chưa bán vé nào. DB local hiện có 100 event (92 Published); DB nghiệm thu có 102 event do hai fixture riêng. Các event mới trải đều mỗi tháng từ 06/2027 đến 07/2028. Truy vấn DB xác nhận có Published future session trong từng tháng từ 11/2026 đến 07/2028; cần seed version mới sau đó để tiếp tục duy trì lịch tương lai.
+
 | ID | Luồng/thao tác | API chính | Kết quả phải khớp UI và server |
 |---|---|---|---|
 | APP-07 | Tìm kiếm, category, city, ngày, paging, sort | `GET /api/v1/events` | Chỉ thấy published hợp lệ; filter/paging đúng, không trùng/mất item bất thường |
@@ -191,7 +203,7 @@ Các số lượng dưới đây là **đề xuất để đủ ca test**, khôn
 
 - [ ] DATA-07: held + sold ≤ capacity, available không âm; allocation/seat state khớp hold và order.
 - [ ] DATA-08: không duplicate business key; không order Paid thiếu vé sau khi queue đã drain trong ngưỡng.
-- [ ] DATA-09: seed/tài liệu AI thống nhất ID và ngày. Bộ `phase11-cases.json` hiện có UUID cố định và câu hỏi khoảng **01–20/12/2026**; phải cung cấp fixture tương ứng hoặc tạo version case mới và ghi lý do.
+- [ ] DATA-09: seed/tài liệu AI thống nhất ID và ngày. `Prepare-Phase10Cases.py` đã sẵn sàng tạo version 20 case từ manifest acceptance refresh v2 (ID `a120…/a121…/a122…`, ngày theo anchor + 32); logic hash seed đạt test offline. Vẫn phải chạy seed và preflight catalog thật trước khi nghiệm thu. `phase11-cases.json` là template baseline cũ, không dùng trực tiếp để chấm acceptance v2.
 - [ ] DATA-10: fixture load hiện có GA tranh 50 vé, hot seat 1 ghế, checkout capacity 100.000. Trước soak lớn tính nhu cầu `paid orders/s × thời lượng × vé/order + dự phòng`; nếu không đủ, tạo seed version mới cho **cả baseline và optimized**.
 - [ ] DATA-11: demo data trên FE đọc từ API; mock chỉ giữ cho UI test cô lập hoặc nội dung tĩnh đã ghi rõ.
 
@@ -211,15 +223,19 @@ Các số lượng dưới đây là **đề xuất để đủ ca test**, khôn
 
 ```powershell
 # Backend; Python là executable đã kiểm tra trên máy.
+# Sinh case theo manifest của seed acceptance đã chạy, rồi preflight catalog:
+python scripts/Prepare-Phase10Cases.py --seed-manifest artifacts/acceptance/seed-<run-id>/manifest.json --output artifacts/phase10/cases.json
+python scripts/Evaluate-Phase11.py --cases-file artifacts/phase10/cases.json --preflight-only
 # Đặt TIXFLOW_EVAL_TOKEN từ phiên Customer qua cơ chế local an toàn;
 # không dán token vào command được lưu log hoặc báo cáo.
 python scripts/Evaluate-Phase11.py `
+  --cases-file artifacts/phase10/cases.json `
   --base-url http://localhost:8080 `
-  --output artifacts/phase11/<run-id>/live-evaluation.json `
+  --output artifacts/phase10/<run-id>/live-evaluation.json `
   --interval 7
 ```
 
-Thay `<run-id>` bằng ID của lần chạy. Script có sẵn chỉ gửi messages, **không gọi confirm-hold/payment**. Nó lưu latency, fallback, tools và câu trả lời để chấm; `toolSelectionHeuristic` không phải semantic accuracy. Không chỉ đổi `semanticEvaluationComplete` thành true mà chưa có bảng chấm.
+Thay `<run-id>` bằng ID của lần chạy. Script chỉ gửi messages, **không gọi confirm-hold/payment**; hai hội thoại thêm sau 20 case chuyền token trong bộ nhớ. Nó lưu p50/p95/p99, fallback, tools và câu trả lời để chấm; `toolSelectionHeuristic` không phải semantic accuracy. `providerTokenUsage`/`actualCostUsd` để `null` cho đến khi có usage/billing evidence thật. Không chỉ đổi `semanticEvaluationComplete` thành true mà chưa có bảng chấm.
 
 - [ ] AI-06: chạy đủ 20 case, giữ cả error/fallback; không bỏ case thất bại khỏi mẫu số.
 - [ ] AI-07: chấm từng câu đối chiếu DB/API: đúng event, location/date/price/availability, không bịa ID/ghế và không tiết lộ thông tin user khác.
@@ -555,9 +571,9 @@ bash deploy/scripts/restore-drill.sh /opt/tixflow/backend/backups/<backup-id>
 bash deploy/scripts/rollback.sh /opt/tixflow/backend/releases/<known-good-id>
 ```
 
-- [ ] VPS-21: backup gồm DB TixFlow, DB Keycloak và QR/Data Protection keys; xác minh checksum, bản sao off-host và quyền truy cập.
+- [ ] VPS-21: backup gồm DB TixFlow, DB Keycloak và QR/Data Protection keys; `verify-backup.py` đã kiểm tra checksum/cấu trúc key archive trong test offline, vẫn phải xác minh backup thật, bản sao off-host và quyền truy cập.
 - [ ] VPS-22: cài/kiểm tra backup timer và TLS renewal timer; sửa user/path của systemd units đúng host; giữ tối thiểu 7 bản thành công theo runbook và giám sát dung lượng.
-- [ ] VPS-23: restore drill DB cách ly đạt; sau đó phục hồi **toàn stack cách ly** để thử login, đọc order/vé cũ và QR. Không dùng thời gian restore fixture 1,281s làm RTO thực tế.
+- [ ] VPS-23: restore drill DB cách ly đạt; script giờ xác minh key archive trước khi tạo DB tạm, nhưng chưa extract key volume. Sau đó phục hồi **toàn stack cách ly** để thử login, đọc order/vé cũ và QR. Không dùng thời gian restore fixture 1,281s làm RTO thực tế.
 - [ ] VPS-24: đo RTO từ lúc bắt đầu xử lý sự cố đến lúc luồng người dùng hoạt động; ghi RPO theo tuổi backup phục hồi thực tế và giao dịch có nguy cơ mất.
 - [ ] VPS-25: thử rollback image với migration tương thích; rollback script không undo schema/config. Nếu không tương thích thì dùng fix-forward hoặc quy trình phục hồi đã duyệt, không restore đè live tùy tiện.
 - [ ] VPS-26: Prometheus/Grafana có dữ liệu; cấu hình kênh gửi cảnh báo thật và gửi thử. Có alert rule không có nghĩa operator đã nhận được thông báo.
