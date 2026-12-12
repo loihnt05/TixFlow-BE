@@ -1,13 +1,12 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.IdentityModel.Tokens;
-using Microsoft.OpenApi.Models;
 
 namespace TixFlow.Api.Authentication;
 
 public static class AuthenticationExtensions
 {
     public const string MockCallbackScheme = "MockCallback";
+
     public static IServiceCollection AddIdentityAuthentication(
         this IServiceCollection services, IConfiguration configuration, IHostEnvironment environment)
     {
@@ -33,6 +32,7 @@ public static class AuthenticationExtensions
             JwtBearerConfiguration.ConfigureMockCallbackJwtBearer(
                 options, authority, metadata, callbackAudience, environment.IsDevelopment());
         });
+
         services.AddAuthorization(options =>
         {
             // RequireAuthorization() and every named business policy share this invariant.
@@ -58,37 +58,7 @@ public static class AuthenticationExtensions
                     .Contains("payment:callback", StringComparer.Ordinal)));
         });
 
-        services.AddEndpointsApiExplorer();
-        services.AddSwaggerGen(options =>
-        {
-            options.SwaggerDoc("v1", new OpenApiInfo { Title = "TixFlow API", Version = "v1" });
-            options.AddSecurityDefinition("oidc", new OpenApiSecurityScheme
-            {
-                Type = SecuritySchemeType.OAuth2,
-                Flows = new OpenApiOAuthFlows
-                {
-                    AuthorizationCode = new OpenApiOAuthFlow
-                    {
-                        AuthorizationUrl = new Uri($"{authority}/protocol/openid-connect/auth"),
-                        TokenUrl = new Uri($"{authority}/protocol/openid-connect/token"),
-                        Scopes = new Dictionary<string, string>
-                        {
-                            ["openid"] = "OpenID Connect", ["profile"] = "Name", ["email"] = "Email"
-                        }
-                    }
-                }
-            });
-            options.AddSecurityDefinition("bearer", new OpenApiSecurityScheme
-            {
-                Type = SecuritySchemeType.Http,
-                Scheme = "bearer",
-                BearerFormat = "JWT",
-                Description = "Paste accessToken from POST /api/v1/auth/login (Development only)."
-            });
-            options.OperationFilter<AuthorizationOperationFilter>();
-            options.OperationFilter<TixFlow.Api.Modules.WaitingRoom.WaitingRoomHoldHeaderOperationFilter>();
-        });
-
+        services.AddTixFlowSwagger(authority);
         return services;
     }
 
