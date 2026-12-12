@@ -31,31 +31,11 @@ public static class PaymentSettlement
         OrdersModule.MockPaymentCallback callback,
         CancellationToken ct)
     {
-        if (callback.Outcome is not ("Succeeded" or "Failed") || string.IsNullOrWhiteSpace(callback.ProviderEventId)
-            || callback.ProviderEventId.Length > 200 || string.IsNullOrWhiteSpace(callback.ProviderTransactionId)
-            || callback.ProviderTransactionId.Length > 200 || callback.Amount < 0
-            || string.IsNullOrWhiteSpace(callback.Currency) || callback.Currency.Length != 3
-            || callback.FailureReason?.Length > 80)
-            throw new ArgumentException("Malformed payment callback.");
-
-        string payload = JsonSerializer.Serialize(callback, JsonOptions);
+        PaymentCallbackValidator.Validate(callback);
         await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(ct);
-        int inserted = await db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO payment_webhook_events (id, provider, provider_event_id, payload, received_at_utc)
-            VALUES ({Guid.NewGuid()}, 'mock', {callback.ProviderEventId}, CAST({payload} AS jsonb), clock_timestamp())
-            ON CONFLICT (provider, provider_event_id) DO NOTHING
-            """, ct);
-        if (inserted == 0)
-        {
-            string? old = await db.PaymentWebhookEvents.AsNoTracking()
-                .Where(x => x.Provider == "mock" && x.ProviderEventId == callback.ProviderEventId)
-                .Select(x => x.Payload).SingleAsync(ct);
-            OrdersModule.MockPaymentCallback? previous = old is null
-                ? null : JsonSerializer.Deserialize<OrdersModule.MockPaymentCallback>(old, JsonOptions);
-            if (previous != callback)
-                return new("Ignored", "WEBHOOK_EVENT_CONFLICT");
-            return new("Duplicate", null);
-        }
+        OrdersModule.SettlementReceipt? duplicateReceipt = await PaymentCallbackValidator.TryClaimWebhookEventAsync(
+            db, callback, JsonOptions, ct);
+        if (duplicateReceipt is not null) return duplicateReceipt;
 
         var reference = await db.Payments.AsNoTracking().Where(x => x.Id == callback.PaymentId)
             .Select(x => new { x.OrderId, x.Order.HoldId, x.Order.EventSessionId }).SingleOrDefaultAsync(ct);
