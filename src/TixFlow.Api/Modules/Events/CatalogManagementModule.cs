@@ -1,20 +1,16 @@
 using System.Globalization;
-using System.Text;
 using Microsoft.EntityFrameworkCore;
-using Npgsql;
-using TixFlow.Api.Authentication;
 using TixFlow.Domain.Events;
 using TixFlow.Domain.Identity;
 using TixFlow.Domain.Orders;
 using TixFlow.Domain.Organizers;
 using TixFlow.Infrastructure.Persistence;
+using static TixFlow.Api.Modules.Events.CatalogManagementHelpers;
 
 namespace TixFlow.Api.Modules.Events;
 
 public static class CatalogManagementModule
 {
-    private static readonly TimeSpan VietnamOffset = TimeSpan.FromHours(7);
-    private const string VietnamTimeZoneId = "Asia/Ho_Chi_Minh";
 
     public static IEndpointRouteBuilder MapCatalogManagementModule(this IEndpointRouteBuilder endpoints)
     {
@@ -853,196 +849,4 @@ public static class CatalogManagementModule
 
         return Results.Ok(response);
     }
-
-    private static async Task<Guid?> ResolveScopedEventFilterAsync(
-        Guid? eventId,
-        string? eventSlug,
-        HttpContext context,
-        TixFlowDbContext dbContext,
-        CancellationToken cancellationToken)
-    {
-        if (eventId.HasValue)
-        {
-            return await Scope(dbContext.Events.AsNoTracking(), context)
-                .Where(item => item.Id == eventId.Value)
-                .Select(item => (Guid?)item.Id)
-                .SingleOrDefaultAsync(cancellationToken);
-        }
-
-        if (!string.IsNullOrWhiteSpace(eventSlug))
-        {
-            string normalizedSlug = eventSlug.Trim().ToLowerInvariant();
-            if (Guid.TryParse(normalizedSlug, out Guid parsedGuid))
-            {
-                return await Scope(dbContext.Events.AsNoTracking(), context)
-                    .Where(item => item.Id == parsedGuid)
-                    .Select(item => (Guid?)item.Id)
-                    .SingleOrDefaultAsync(cancellationToken);
-            }
-
-            return await Scope(dbContext.Events.AsNoTracking(), context)
-                .Where(item => item.Slug == normalizedSlug)
-                .Select(item => (Guid?)item.Id)
-                .SingleOrDefaultAsync(cancellationToken);
-        }
-
-        return null;
-    }
-
-    private static IQueryable<Event> ManagedEvents(TixFlowDbContext dbContext) => dbContext.Events.AsNoTracking()
-        .Include(item => item.Organizer).Include(item => item.Venue)
-        .Include(item => item.Sessions).ThenInclude(session => session.TicketTypes)
-            .ThenInclude(ticket => ticket.Inventory)
-        .AsSplitQuery();
-
-    private static IQueryable<Event> Scope(IQueryable<Event> query, HttpContext context) =>
-        IsAdmin(context) ? query : query.Where(item => item.Organizer.OwnerUserId == CurrentUser(context).Id);
-
-    private static IQueryable<Venue> Scope(IQueryable<Venue> query, HttpContext context) =>
-        IsAdmin(context) ? query : query.Where(item => item.Organizer.OwnerUserId == CurrentUser(context).Id);
-
-    private static IQueryable<EventSession> ScopeSessions(IQueryable<EventSession> query, HttpContext context) =>
-        IsAdmin(context) ? query : query.Where(item => item.Event.Organizer.OwnerUserId == CurrentUser(context).Id);
-
-    private static IQueryable<Order> ScopeOrders(IQueryable<Order> query, HttpContext context) =>
-        IsAdmin(context) ? query : query.Where(item => item.EventSession.Event.Organizer.OwnerUserId == CurrentUser(context).Id);
-
-    private static IQueryable<Ticket> ScopeTickets(IQueryable<Ticket> query, HttpContext context) =>
-        IsAdmin(context) ? query : query.Where(item => item.EventSession.Event.Organizer.OwnerUserId == CurrentUser(context).Id);
-
-    private static async Task<Guid?> ResolveOrganizerIdAsync(Guid? requestedId, HttpContext context,
-        TixFlowDbContext dbContext, CancellationToken cancellationToken)
-    {
-        if (IsAdmin(context))
-            return requestedId.HasValue && await dbContext.Organizers.AnyAsync(item => item.Id == requestedId, cancellationToken)
-                ? requestedId : null;
-        Guid userId = CurrentUser(context).Id;
-        return await dbContext.Organizers.Where(item => item.OwnerUserId == userId)
-            .Select(item => (Guid?)item.Id).SingleOrDefaultAsync(cancellationToken);
-    }
-
-    private static User CurrentUser(HttpContext context) =>
-        (User)context.Items[LocalUserMiddleware.UserKey]!;
-
-    private static bool IsAdmin(HttpContext context) => CurrentUser(context).Role == UserRole.Admin;
-
-    private static OrganizerResponse ToResponse(Organizer item) => new(
-        item.Id, item.OwnerUserId, item.Name, item.Slug, item.Description,
-        item.ContactEmail, item.CreatedAtUtc, item.UpdatedAtUtc);
-
-    private static VenueResponse ToResponse(Venue item) => new(
-        item.Id, item.OrganizerId, item.Name, item.AddressLine, item.Ward, item.District,
-        item.City, item.CountryCode, item.TimeZone, item.CreatedAtUtc, item.UpdatedAtUtc);
-
-    private static EventResponse ToResponse(Event item) => new(
-        item.Id, item.OrganizerId, item.Name, item.Slug, item.Description, item.Category,
-        item.ImageUrl, item.Status.ToString(), item.SaleStartsAtUtc, item.SaleEndsAtUtc,
-        item.PublishedAtUtc, item.Version, item.CreatedAtUtc, item.UpdatedAtUtc,
-        item.Organizer is null ? null : ToResponse(item.Organizer),
-        item.Venue is null ? null : ToResponse(item.Venue),
-        item.Sessions.OrderBy(session => session.StartsAtUtc).Select(ToResponse).ToArray());
-
-    private static SessionResponse ToResponse(EventSession item) => new(
-        item.Id, item.EventId, item.Name, item.StartsAtUtc, item.EndsAtUtc,
-        item.Status.ToString(), item.Version, item.CreatedAtUtc, item.UpdatedAtUtc,
-        item.TicketTypes.OrderBy(ticket => ticket.Price).Select(ticket => new TicketSummaryResponse(
-            ticket.Id, ticket.Name, ticket.Code, ticket.Price, ticket.Currency,
-            ticket.InventoryMode.ToString(), ticket.Capacity,
-            ticket.Inventory is null ? 0 : ticket.Inventory.AvailableQuantity,
-            ticket.MaxPerOrder, ticket.Version)).ToArray());
-
-    private static string Slug(string? value, string fallback)
-    {
-        string normalized = (string.IsNullOrWhiteSpace(value) ? fallback : value)
-            .Normalize(NormalizationForm.FormD);
-        var builder = new StringBuilder();
-        bool pendingDash = false;
-        foreach (char character in normalized)
-        {
-            UnicodeCategory category = CharUnicodeInfo.GetUnicodeCategory(character);
-            if (category == UnicodeCategory.NonSpacingMark) continue;
-            if (char.IsLetterOrDigit(character))
-            {
-                if (pendingDash && builder.Length > 0) builder.Append('-');
-                builder.Append(char.ToLowerInvariant(character));
-                pendingDash = false;
-            }
-            else
-            {
-                pendingDash = true;
-            }
-        }
-        string result = builder.ToString();
-        if (string.IsNullOrWhiteSpace(result)) throw new ArgumentException("A valid slug is required.");
-        return result;
-    }
-
-    private static bool IsUniqueViolation(DbUpdateException exception) =>
-        exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation };
-
-    private static IResult VersionConflict(long currentVersion) => Results.Problem(
-        statusCode: StatusCodes.Status409Conflict,
-        title: "Version conflict",
-        detail: $"The current resource version is {currentVersion}.",
-        extensions: new Dictionary<string, object?> { ["code"] = "VERSION_CONFLICT", ["currentVersion"] = currentVersion });
-
-    private static IResult BadRequest(string code, string detail) => Problem(StatusCodes.Status400BadRequest, code, detail);
-    private static IResult NotFound(string code, string detail) => Problem(StatusCodes.Status404NotFound, code, detail);
-    private static IResult Conflict(string code, string detail) => Problem(StatusCodes.Status409Conflict, code, detail);
-    private static IResult Problem(int status, string code, string detail) => Results.Problem(
-        statusCode: status, title: code.Replace('_', ' '), detail: detail,
-        extensions: new Dictionary<string, object?> { ["code"] = code });
-
-    private sealed record OrganizerRequest(string Name, string? Slug, string? Description, string ContactEmail);
-    private sealed record AdminOrganizerRequest(Guid OwnerUserId, OrganizerRequest Profile);
-    private sealed record VenueRequest(Guid? OrganizerId, string Name, string AddressLine, string? Ward,
-        string? District, string City, string? CountryCode, string? TimeZone);
-    private sealed record EventRequest(Guid? OrganizerId, string Name, string? Slug, string? Description,
-        string Category, Guid? VenueId, string? ImageUrl, DateTimeOffset? SaleStartsAtUtc,
-        DateTimeOffset? SaleEndsAtUtc, long Version = 0);
-    private sealed record SessionRequest(string Name, DateTimeOffset StartsAtUtc, DateTimeOffset EndsAtUtc,
-        SessionStatus? Status = null, long Version = 0);
-    private sealed record VersionRequest(long Version);
-    private sealed record CancellationRequest(long Version, string Reason);
-
-    private sealed record OrganizerResponse(Guid Id, Guid OwnerUserId, string Name, string Slug,
-        string Description, string ContactEmail, DateTimeOffset CreatedAtUtc, DateTimeOffset UpdatedAtUtc);
-    private sealed record VenueResponse(Guid Id, Guid OrganizerId, string Name, string AddressLine,
-        string? Ward, string? District, string City, string CountryCode, string TimeZone,
-        DateTimeOffset CreatedAtUtc, DateTimeOffset UpdatedAtUtc);
-    private sealed record SessionResponse(Guid Id, Guid EventId, string Name, DateTimeOffset StartsAtUtc,
-        DateTimeOffset EndsAtUtc, string Status, long Version, DateTimeOffset CreatedAtUtc,
-        DateTimeOffset UpdatedAtUtc, TicketSummaryResponse[] TicketTypes);
-    private sealed record TicketSummaryResponse(Guid Id, string Name, string Code, decimal Price,
-        string Currency, string InventoryMode, int Capacity, int AvailableQuantity,
-        int MaxPerOrder, long Version);
-    private sealed record EventResponse(Guid Id, Guid OrganizerId, string Name, string Slug,
-        string Description, string Category, string? ImageUrl, string Status,
-        DateTimeOffset? SaleStartsAtUtc, DateTimeOffset? SaleEndsAtUtc, DateTimeOffset? PublishedAtUtc,
-        long Version, DateTimeOffset CreatedAtUtc, DateTimeOffset UpdatedAtUtc,
-        OrganizerResponse? Organizer, VenueResponse? Venue, SessionResponse[] Sessions);
-    private sealed record ManagedUserResponse(Guid Id, string Email, string DisplayName, string? PhoneNumber,
-        string Role, string Status, DateTimeOffset CreatedAtUtc);
-    private sealed record ManagedOrderResponse(Guid Id, string OrderNumber, Guid EventId, string EventSlug,
-        string EventTitle, Guid EventSessionId, string SessionName, DateTimeOffset SessionStartsAtUtc,
-        Guid BuyerUserId, string BuyerName, string BuyerEmail, string? BuyerPhone, int Quantity,
-        string TicketSummary, decimal TotalAmount, string Currency, string Status,
-        DateTimeOffset CreatedAtUtc, DateTimeOffset UpdatedAtUtc);
-    private sealed record ManagedAttendeeResponse(Guid TicketId, string TicketCode, Guid OrderId, string OrderNumber,
-        string OrderStatus, Guid EventId, string EventSlug, string EventTitle, Guid EventSessionId,
-        string SessionName, DateTimeOffset SessionStartsAtUtc, DateTimeOffset SessionEndsAtUtc,
-        Guid AttendeeUserId, string AttendeeName, string AttendeeEmail, string? AttendeePhone,
-        string TicketTypeName, decimal UnitPrice, string Currency, string? SeatLabel, string Status,
-        DateTimeOffset IssuedAtUtc, DateTimeOffset? CheckedInAtUtc);
-    private sealed record DailySalesPoint(string Date, string Label, decimal PaidRevenue, int TicketsSold,
-        int PaidOrdersCount, int CancelledOrdersCount);
-    private sealed record EventSalesSummary(Guid EventId, string EventSlug, string EventTitle, string Status,
-        int TicketsSold, int Capacity, decimal PaidRevenue, int PaidOrdersCount, int CancelledOrdersCount,
-        int IssuedTicketsCount, int CheckedInCount);
-    private sealed record ManagedAnalyticsResponse(string TimeZone, string Currency, int Days,
-        string WindowStartLocalDate, string WindowEndLocalDate, string PolicyNote, decimal TotalPaidRevenue,
-        int TotalTicketsSold, int TotalPaidOrdersCount, int TotalIssuedTicketsCount, int TotalCheckedInCount,
-        int PendingOrdersCount, int CancelledOrdersCount, int ExpiredOrdersCount, int RefundedOrdersCount,
-        decimal ExcludedOrdersAmount, decimal WindowPaidRevenue, int WindowTicketsSold,
-        int WindowPaidOrdersCount, DailySalesPoint[] DailySeries, EventSalesSummary[] EventBreakdown);
 }
