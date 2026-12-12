@@ -2,7 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using TixFlow.Domain.Booking;
 using TixFlow.Domain.Identity;
 using TixFlow.Infrastructure.Persistence;
-using static TixFlow.Api.Modules.Booking.BookingIdempotencySupport;
+using static TixFlow.Api.Modules.Booking.BookingHttpHelpers;
 
 namespace TixFlow.Api.Modules.Booking;
 

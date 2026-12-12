@@ -3,6 +3,7 @@ using TixFlow.Domain.Booking;
 using TixFlow.Domain.Events;
 using TixFlow.Domain.Identity;
 using TixFlow.Infrastructure.Persistence;
+using static TixFlow.Api.Modules.Booking.BookingHttpHelpers;
 using static TixFlow.Api.Modules.Booking.BookingIdempotencySupport;
 
 namespace TixFlow.Api.Modules.Booking;

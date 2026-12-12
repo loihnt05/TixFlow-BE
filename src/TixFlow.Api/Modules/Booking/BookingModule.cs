@@ -8,6 +8,7 @@ using TixFlow.Api.Modules.WaitingRoom;
 using TixFlow.Application.WaitingRoom;
 using TixFlow.Domain.Identity;
 using TixFlow.Infrastructure.Persistence;
+using static TixFlow.Api.Modules.Booking.BookingHttpHelpers;
 using static TixFlow.Api.Modules.Booking.BookingIdempotencySupport;
 
 namespace TixFlow.Api.Modules.Booking;
