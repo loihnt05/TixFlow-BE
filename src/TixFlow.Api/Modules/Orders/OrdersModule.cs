@@ -1,26 +1,19 @@
-using System.Globalization;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
-using TixFlow.Api.Authentication;
 using TixFlow.Domain.Booking;
 using TixFlow.Domain.Events;
 using TixFlow.Domain.Identity;
 using TixFlow.Domain.Messaging;
 using TixFlow.Domain.Orders;
 using TixFlow.Infrastructure.Persistence;
+using static TixFlow.Api.Modules.Orders.OrdersSupport;
 
 namespace TixFlow.Api.Modules.Orders;
 
-public static class OrdersModule
+public static partial class OrdersModule
 {
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
-    {
-        Converters = { new JsonStringEnumConverter() }
-    };
 
     public static IEndpointRouteBuilder MapOrdersModule(this IEndpointRouteBuilder endpoints)
     {
@@ -232,75 +225,6 @@ public static class OrdersModule
         SettlementReceipt result = await PaymentSettlement.ProcessAsync(db, callback, ct);
         return Json(context, new { data = result }, 200);
     }
-
-    private static async Task<object> OrderDto(TixFlowDbContext db, Guid id, CancellationToken ct)
-    {
-        var order = await db.Orders.AsNoTracking().Where(x => x.Id == id).Select(x => new
-        {
-            x.Id, x.OrderNumber, x.Status, x.TotalAmount, x.Currency, x.CreatedAtUtc, x.Version,
-            x.Hold.ExpiresAtUtc, x.EventSession.Name, EventName = x.EventSession.Event.Name,
-            LatestPaymentId = x.Payments.OrderByDescending(p => p.CreatedAtUtc).Select(p => (Guid?)p.Id).FirstOrDefault()
-        }).SingleAsync(ct);
-        var items = await db.OrderItems.AsNoTracking().Where(x => x.OrderId == id).Select(x => new
-        {
-            x.Id, x.TicketTypeId, x.TicketTypeNameSnapshot, x.Quantity, x.UnitPrice, x.ServiceFee,
-            LineTotal = x.UnitPrice * x.Quantity + x.ServiceFee
-        }).ToArrayAsync(ct);
-        return new { order.Id, order.OrderNumber, order.Status, order.TotalAmount, order.Currency, order.CreatedAtUtc,
-            order.Version, order.ExpiresAtUtc, EventSessionName = order.Name, order.EventName,
-            order.LatestPaymentId, Items = items };
-    }
-
-    private static async Task<object> PaymentDto(TixFlowDbContext db, Guid id, CancellationToken ct) =>
-        await db.Payments.AsNoTracking().Where(x => x.Id == id).Select(x => new
-        {
-            x.Id, x.OrderId, x.Status, x.Amount, x.Currency, x.ProviderTransactionId,
-            x.FailureReason, x.CreatedAtUtc, x.PaidAtUtc
-        }).SingleAsync(ct);
-
-    private static User CurrentUser(HttpContext context) => context.Items[LocalUserMiddleware.UserKey] as User
-        ?? throw new InvalidOperationException("The authorized local user is unavailable.");
-
-    private static bool TryKey(HttpContext context, out string key)
-    {
-        key = context.Request.Headers["Idempotency-Key"].FirstOrDefault()?.Trim() ?? string.Empty;
-        return key.Length is >= 1 and <= 120 && key.All(c => c is >= '!' and <= '~');
-    }
-
-    private static IResult? ReplayOrConflict(IdempotencyRecord record, string requestHash, HttpContext context)
-    {
-        if (!string.Equals(record.RequestHash, requestHash, StringComparison.Ordinal))
-            return Problem(context, 409, "IDEMPOTENCY_KEY_REUSED", "This key was used for a different request.");
-        if (!record.IsCompleted || record.ResponseStatusCode is null || record.ResponseBody is null)
-            return Problem(context, 409, "REQUEST_IN_PROGRESS", "A request with this key is still in progress.");
-        context.Response.Headers["Idempotency-Replayed"] = "true";
-        context.Response.Headers.CacheControl = "no-store";
-        return JsonText(record.ResponseBody, record.ResponseStatusCode.Value);
-    }
-
-    private static bool TryVersion(HttpContext context, out long version) =>
-        long.TryParse(context.Request.Headers["X-Expected-Version"].FirstOrDefault(), NumberStyles.None,
-            CultureInfo.InvariantCulture, out version) && version >= 0;
-
-    private static async Task<DateTimeOffset> DbNow(TixFlowDbContext db, CancellationToken ct) =>
-        await db.Database.SqlQuery<DateTimeOffset>($"SELECT clock_timestamp() AS \"Value\"").SingleAsync(ct);
-
-    private static string Sha256(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
-    private static IResult Json(HttpContext context, object value, int status) =>
-        Results.Text(JsonSerializer.Serialize(value, JsonOptions), "application/json", Encoding.UTF8, status);
-    private static IResult JsonText(string body, int status) =>
-        Results.Text(body, "application/json", Encoding.UTF8, status);
-    private static IResult Problem(HttpContext context, int status, string code, string detail) =>
-        (TixFlow.Api.Contracts.ApiErrorResponse.Create(context, status, code, detail) with
-        { Type = $"/problems/{code.ToLowerInvariant().Replace('_', '-')}" }).ToResult();
-    private static IResult NotFound(HttpContext context) => Problem(context, 404, "RESOURCE_NOT_FOUND", "The requested resource was not found.");
-
-    public sealed record MockPaymentRequest(string Outcome);
-    public sealed record MockPaymentCallback(string ProviderEventId, Guid PaymentId, string ProviderTransactionId,
-        string Outcome, decimal Amount, string Currency, DateTimeOffset OccurredAtUtc, string? FailureReason = null);
-    public sealed record SettlementReceipt(string Disposition, string? Reason);
-    public sealed record MockPaymentJob(Guid PaymentId, string Outcome);
-    public enum MockOutcome { Succeeded, Failed, Timeout }
 }
 
 public static class PaymentSettlement
