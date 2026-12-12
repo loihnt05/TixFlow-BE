@@ -130,8 +130,9 @@ public sealed class WaitingRoomController(
             int appliedRate = policy.MaxGrantsPerSecond;
             if (sample == 0 && policy.AdaptiveEnabled)
             {
-                appliedRate = await UpdateAdaptiveBudgetAsync(
-                    services, db, budgets, policy, worker!, dbProbeMs, stoppingToken);
+                appliedRate = await AdaptiveBudgetUpdater.UpdateAsync(
+                    services, db, budgets, policy, worker!, dbProbeMs,
+                    predictiveOptions.Value, forecaster, logger, stoppingToken);
             }
 
             for (int index = 0; index < 200; index++)
@@ -156,66 +157,5 @@ public sealed class WaitingRoomController(
             WaitingRoomMetrics.ForecastRecommendedBudget.Set(shadowAggregate.RecommendedBudget);
             WaitingRoomMetrics.ForecastJoinError.Set(shadowAggregate.MaxJoinError);
         }
-    }
-
-    private async Task<int> UpdateAdaptiveBudgetAsync(
-        IServiceProvider services,
-        TixFlowDbContext db,
-        IAdmissionBudgetStore budgets,
-        WaitingRoomPolicySnapshot policy,
-        WorkerHealth worker,
-        double dbProbeMs,
-        CancellationToken stoppingToken)
-    {
-        AdmissionTrafficWindow traffic = await budgets.ReadWindowAsync(policy.EventSessionId, stoppingToken);
-        var signals = new AdmissionSignals(traffic, dbProbeMs,
-            worker.AgeSeconds, worker.BrokerAvailable, worker.OldestPendingSeconds);
-        AdmissionAssessment assessment = AdmissionBudgetRules.Assess(signals);
-        int? predictiveCap = null;
-
-        if (predictiveOptions.Value.BoundedAutoEnabled
-            && predictiveOptions.Value.CanarySessionIds.Contains(policy.EventSessionId))
-        {
-            try
-            {
-                var predictiveStore = services.GetRequiredService<PredictiveTrafficStore>();
-                var windows = await predictiveStore.ReadAsync(policy.EventSessionId, stoppingToken);
-                TrafficForecast forecast = forecaster.Predict(windows.Previous, windows.Latest)[0];
-                predictiveCap = BoundedForecastAdmission.SelectCap(policy.MaxGrantsPerSecond,
-                    forecast, windows.Previous.Holds + windows.Latest.Holds,
-                    predictiveOptions.Value.MinimumObservedHolds, assessment.Health);
-                signals = signals with
-                {
-                    PredictiveCap = predictiveCap,
-                    ForecastModelVersion = forecast.ModelVersion,
-                    ForecastHoldsPerSecond = forecast.HoldsPerSecond
-                };
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { throw; }
-            catch (Exception exception)
-            {
-                WaitingRoomMetrics.ForecastFailures.Inc();
-                logger.LogWarning("Predictive cap unavailable after {FailureType}; using adaptive budget",
-                    exception.GetType().Name);
-            }
-        }
-
-        AdmissionBudgetDecision decision = await budgets.DecideAsync(policy.EventSessionId,
-            policy.MaxGrantsPerSecond, assessment, signals, stoppingToken, predictiveCap);
-        if (decision.Changed)
-        {
-            await db.Database.ExecuteSqlInterpolatedAsync($"""
-                INSERT INTO waiting_room_admission_decisions
-                    (event_session_id, decided_at_utc, configured_rate, effective_rate,
-                     classification, reason, signals_json)
-                VALUES ({policy.EventSessionId},
-                    {DateTimeOffset.FromUnixTimeMilliseconds(decision.UpdatedAtUnixMs)},
-                    {decision.ConfiguredRate}, {decision.EffectiveRate},
-                    {decision.Health.ToString()}, {decision.Reason},
-                    CAST({decision.SignalsJson} AS jsonb))
-                """, stoppingToken);
-        }
-
-        return decision.EffectiveRate;
     }
 }
