@@ -1,6 +1,4 @@
 using System.Text.Json;
-using System.Data;
-using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using StackExchange.Redis;
 using TixFlow.Api.Authentication;
@@ -28,7 +26,7 @@ public static class WaitingRoomManagementModule
             .WithSummary("Change a waiting room policy with version check and audit")
             .Produces<WaitingRoomPolicyResponse>(200)
             .Produces(400).Produces(404).Produces(409).Produces(503);
-        group.MapGet("/decisions", DecisionsAsync)
+        group.MapGet("/decisions", AdmissionDecisionQueryHandler.DecisionsAsync)
             .WithSummary("Read recent adaptive admission decisions and their signals")
             .Produces(200).Produces(404);
         return endpoints;
@@ -115,48 +113,6 @@ public static class WaitingRoomManagementModule
             { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation })
         {
             return Problem(409, "POLICY_VERSION_CONFLICT");
-        }
-    }
-
-    private static async Task<IResult> DecisionsAsync(Guid sessionId, int? limit, HttpContext context,
-        TixFlowDbContext db, CancellationToken ct)
-    {
-        if (!await CanManageAsync(sessionId, context, db, ct)) return Problem(404, "SESSION_NOT_FOUND");
-        DbConnection connection = db.Database.GetDbConnection();
-        bool openedHere = connection.State != ConnectionState.Open;
-        if (openedHere) await connection.OpenAsync(ct);
-        try
-        {
-            await using DbCommand command = connection.CreateCommand();
-            command.CommandText = """
-                SELECT decided_at_utc, configured_rate, effective_rate, classification, reason,
-                       signals_json::text
-                FROM waiting_room_admission_decisions
-                WHERE event_session_id = @session
-                ORDER BY decided_at_utc DESC, id DESC LIMIT @limit
-                """;
-            var sessionParameter = command.CreateParameter();
-            sessionParameter.ParameterName = "session";
-            sessionParameter.Value = sessionId;
-            command.Parameters.Add(sessionParameter);
-            var limitParameter = command.CreateParameter();
-            limitParameter.ParameterName = "limit";
-            limitParameter.Value = Math.Clamp(limit ?? 20, 1, 100);
-            command.Parameters.Add(limitParameter);
-            var decisions = new List<AdmissionDecisionData>();
-            await using DbDataReader reader = await command.ExecuteReaderAsync(ct);
-            while (await reader.ReadAsync(ct))
-            {
-                using JsonDocument signals = JsonDocument.Parse(reader.GetString(5));
-                decisions.Add(new(reader.GetFieldValue<DateTimeOffset>(0), reader.GetInt32(1),
-                    reader.GetInt32(2), reader.GetString(3), reader.GetString(4),
-                    signals.RootElement.Clone()));
-            }
-            return Results.Ok(new { data = decisions });
-        }
-        finally
-        {
-            if (openedHere) await connection.CloseAsync();
         }
     }
 }
