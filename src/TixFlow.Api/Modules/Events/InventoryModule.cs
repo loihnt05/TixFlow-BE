@@ -14,8 +14,8 @@ public static class InventoryModule
         management.MapPatch("/ticket-types/{ticketTypeId:guid}", TicketTypeManagementHandlers.UpdateTicketTypeAsync);
         management.MapDelete("/ticket-types/{ticketTypeId:guid}", TicketTypeManagementHandlers.DeleteTicketTypeAsync);
         management.MapPut("/ticket-types/{ticketTypeId:guid}/capacity", TicketTypeManagementHandlers.UpdateCapacityAsync);
-        management.MapGet("/ticket-types/{ticketTypeId:guid}/seat-map", SeatManagementHandlers.GetSeatMapAsync);
-        management.MapPut("/ticket-types/{ticketTypeId:guid}/seat-map", SeatManagementHandlers.ReplaceSeatMapAsync);
+        management.MapGet("/ticket-types/{ticketTypeId:guid}/seat-map", SeatMapHandlers.GetSeatMapAsync);
+        management.MapPut("/ticket-types/{ticketTypeId:guid}/seat-map", SeatMapHandlers.ReplaceSeatMapAsync);
         management.MapPost("/ticket-types/{ticketTypeId:guid}/seats", SeatManagementHandlers.CreateSeatAsync);
         management.MapGet("/seats/{seatId:guid}", SeatManagementHandlers.GetSeatAsync);
         management.MapPut("/seats/{seatId:guid}", SeatManagementHandlers.UpdateSeatAsync);
