@@ -23,7 +23,7 @@ namespace TixFlow.Api.Modules.Booking;
 public static partial class BookingModule
 {
     private const string CreateHoldScope = "createHold:collection";
-    private static readonly JsonSerializerOptions JsonOptions = CreateJsonOptions();
+    private static readonly JsonSerializerOptions JsonOptions = HoldRequestCanonicalizer.JsonOptions;
 
     public static IEndpointRouteBuilder MapBookingModule(this IEndpointRouteBuilder endpoints)
     {
@@ -111,14 +111,14 @@ public static partial class BookingModule
         CanonicalHoldRequest canonical;
         try
         {
-            canonical = Canonicalize(request);
+            canonical = HoldRequestCanonicalizer.Canonicalize(request);
         }
         catch (BookingProblemException problem)
         {
             return Problem(context, problem);
         }
 
-        string requestHash = HashCanonicalRequest(canonical);
+        string requestHash = HoldRequestCanonicalizer.HashCanonicalRequest(canonical);
         IResult? admissionError = await CheckAdmissionAsync(canonical.EventSessionId, user, idempotencyKey,
             requestHash, context, db, admissionTokens, services, cancellationToken);
         if (admissionError is not null) return admissionError;
@@ -1040,99 +1040,6 @@ public static partial class BookingModule
             hold.Version);
     }
 
-    private static CanonicalHoldRequest Canonicalize(CreateHoldRequest request)
-    {
-        if (request.EventSessionId == Guid.Empty)
-        {
-            throw Validation("eventSessionId is required.");
-        }
-
-        if (request.Items is null || request.Items.Count == 0)
-        {
-            throw Validation("At least one hold item is required.");
-        }
-
-        var grouped = new Dictionary<Guid, MutableCanonicalItem>();
-        var allSeatIds = new HashSet<Guid>();
-        foreach (HoldSelectionRequest item in request.Items)
-        {
-            if (item.TicketTypeId == Guid.Empty || item.Quantity <= 0)
-            {
-                throw Validation("Every hold item needs a ticketTypeId and a positive quantity.");
-            }
-
-            Guid[] seatIds = item.SeatIds?.ToArray() ?? [];
-            if (seatIds.Any(id => id == Guid.Empty))
-            {
-                throw Validation("seatIds cannot contain an empty UUID.");
-            }
-
-            foreach (Guid seatId in seatIds)
-            {
-                if (!allSeatIds.Add(seatId))
-                {
-                    throw new BookingProblemException(
-                        StatusCodes.Status422UnprocessableEntity,
-                        "DUPLICATE_SEAT",
-                        "A seat ID cannot occur more than once in a Hold request.");
-                }
-            }
-
-            if (!grouped.TryGetValue(item.TicketTypeId, out MutableCanonicalItem? existing))
-            {
-                grouped.Add(item.TicketTypeId, new MutableCanonicalItem(
-                    item.TicketTypeId, item.InventoryMode, item.Quantity, seatIds.ToList()));
-                continue;
-            }
-
-            if (existing.InventoryMode != item.InventoryMode)
-            {
-                throw new BookingProblemException(
-                    StatusCodes.Status422UnprocessableEntity,
-                    "INVENTORY_MODE_MISMATCH",
-                    "The same ticket type cannot use different inventory modes.");
-            }
-
-            try
-            {
-                existing.Quantity = checked(existing.Quantity + item.Quantity);
-            }
-            catch (OverflowException)
-            {
-                throw Validation("The requested quantity is too large.");
-            }
-            existing.SeatIds.AddRange(seatIds);
-        }
-
-        CanonicalHoldItem[] items = grouped.Values
-            .OrderBy(item => item.TicketTypeId)
-            .Select(item => new CanonicalHoldItem(
-                item.TicketTypeId,
-                item.InventoryMode,
-                item.Quantity,
-                item.SeatIds.Order().ToArray()))
-            .ToArray();
-        return new CanonicalHoldRequest(request.EventSessionId, items, request.Quote);
-    }
-
-    private static string HashCanonicalRequest(CanonicalHoldRequest request)
-    {
-        var canonical = new
-        {
-            eventSessionId = request.EventSessionId.ToString("D"),
-            items = request.Items.Select(item => new
-            {
-                ticketTypeId = item.TicketTypeId.ToString("D"),
-                inventoryMode = item.InventoryMode.ToString(),
-                item.Quantity,
-                seatIds = item.SeatIds.Select(id => id.ToString("D"))
-            })
-        };
-        string payload = JsonSerializer.Serialize(canonical, JsonOptions);
-        // Preserve pre-phase-11 hashes for callers without a quote.
-        return Sha256(request.Quote is null ? payload : payload + JsonSerializer.Serialize(request.Quote, JsonOptions));
-    }
-
     private static bool TryReadIdempotencyKey(
         HttpContext context,
         out string key,
@@ -1210,8 +1117,7 @@ public static partial class BookingModule
         && postgres.SqlState == PostgresErrorCodes.UniqueViolation
         && postgres.ConstraintName == "ux_seat_allocations_active_seat";
 
-    private static string Sha256(string value) =>
-        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
+    private static string Sha256(string value) => HoldRequestCanonicalizer.Sha256(value);
 
     private static DateTimeOffset? Max(DateTimeOffset? left, DateTimeOffset? right)
     {
@@ -1229,12 +1135,5 @@ public static partial class BookingModule
         if (first.HasValue && first.Value < result) result = first.Value;
         if (second.HasValue && second.Value < result) result = second.Value;
         return result;
-    }
-
-    private static JsonSerializerOptions CreateJsonOptions()
-    {
-        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
-        options.Converters.Add(new JsonStringEnumConverter());
-        return options;
     }
 }
