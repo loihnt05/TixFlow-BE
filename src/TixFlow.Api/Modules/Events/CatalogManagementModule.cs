@@ -30,9 +30,9 @@ public static class CatalogManagementModule
         management.MapGet("/events/{eventId:guid}", EventManagementHandlers.GetManagedEventAsync);
         management.MapPatch("/events/{eventId:guid}", EventManagementHandlers.UpdateEventAsync);
         management.MapDelete("/events/{eventId:guid}", EventManagementHandlers.DeleteEventAsync);
-        management.MapPost("/events/{eventId:guid}/publish", EventManagementHandlers.PublishEventAsync);
-        management.MapPost("/events/{eventId:guid}/cancellations", EventManagementHandlers.CancelEventAsync);
-        management.MapPost("/events/{eventId:guid}/complete", EventManagementHandlers.CompleteEventAsync);
+        management.MapPost("/events/{eventId:guid}/publish", EventLifecycleHandlers.PublishEventAsync);
+        management.MapPost("/events/{eventId:guid}/cancellations", EventLifecycleHandlers.CancelEventAsync);
+        management.MapPost("/events/{eventId:guid}/complete", EventLifecycleHandlers.CompleteEventAsync);
 
         management.MapGet("/events/{eventId:guid}/sessions", SessionManagementHandlers.GetSessionsAsync);
         management.MapPost("/events/{eventId:guid}/sessions", SessionManagementHandlers.CreateSessionAsync);
