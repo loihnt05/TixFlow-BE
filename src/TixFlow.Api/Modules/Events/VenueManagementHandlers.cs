@@ -1,5 +1,5 @@
 using Microsoft.EntityFrameworkCore;
-using TixFlow.Domain.Organizers;
+using TixFlow.Domain.Events;
 using TixFlow.Infrastructure.Persistence;
 using static TixFlow.Api.Modules.Events.CatalogManagementHelpers;
 
