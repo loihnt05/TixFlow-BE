@@ -131,7 +131,51 @@ public sealed class WaitingRoomDeterministicSimulationTests
                 foreach (string expired in durableDbActiveHolds.Where(kv => kv.Value <= tick).Select(kv => kv.Key).ToArray())
                     durableDbActiveHolds.Remove(expired);
 
-                // [ADAPTIVE_CONTROL_HOOK]
+                if (config.InjectAdaptiveFaults && tick % 5 == 0)
+                {
+                    int previousRate = effectiveRate;
+                    AdmissionSignals signals = BuildInjectedSignals(tick);
+                    AdmissionAssessment assessment = AdmissionBudgetRules.Assess(signals);
+
+                    if (assessment.Health == AdmissionHealth.Stopped)
+                    {
+                        effectiveRate = 0;
+                        consecutiveHealthyWindows = 0;
+                    }
+                    else if (assessment.Health == AdmissionHealth.Degraded)
+                    {
+                        effectiveRate = Math.Max(1, previousRate / 2);
+                        consecutiveHealthyWindows = 0;
+                    }
+                    else
+                    {
+                        consecutiveHealthyWindows++;
+                        if (previousRate < config.ConfiguredGrantsPerSecond)
+                        {
+                            if (consecutiveHealthyWindows >= 3)
+                            {
+                                int step = Math.Max(1, (int)Math.Ceiling(config.ConfiguredGrantsPerSecond * 0.10));
+                                int nextRate = Math.Min(config.ConfiguredGrantsPerSecond, previousRate + step);
+                                if (nextRate - previousRate > step) hysteresisViolations++;
+                                effectiveRate = nextRate;
+                            }
+                            else if (effectiveRate > previousRate)
+                            {
+                                hysteresisViolations++;
+                            }
+                        }
+
+                        var forecast = new TrafficForecast(60, 40, 80, config.ConfiguredGrantsPerSecond * 0.95, "linear-v1-sim");
+                        int predictiveCap = BoundedForecastAdmission.SelectCap(
+                            config.ConfiguredGrantsPerSecond, forecast, 30, 20, assessment.Health);
+                        int minAllowed = Math.Max(1, (int)Math.Floor(config.ConfiguredGrantsPerSecond * 0.80));
+                        if (predictiveCap < minAllowed || predictiveCap > config.ConfiguredGrantsPerSecond)
+                            boundedAutoViolations++;
+                        effectiveRate = Math.Min(effectiveRate, predictiveCap);
+                    }
+
+                    effectiveRateHistory.Add(effectiveRate);
+                }
 
                 foreach (SimUser user in users)
                 {
@@ -248,6 +292,25 @@ public sealed class WaitingRoomDeterministicSimulationTests
                 ReconnectCount: reconnectCount,
                 SoldTickets: soldTickets,
                 EffectiveRateHistory: effectiveRateHistory);
+        }
+
+        private static AdmissionSignals BuildInjectedSignals(int tick)
+        {
+            if (tick is >= 20 and <= 25)
+            {
+                return new AdmissionSignals(
+                    new AdmissionTrafficWindow(20, 20, 0, 6, 4500),
+                    DbLatencyMs: 1800, WorkerAgeSeconds: 5, BrokerAvailable: true, OldestPendingSeconds: 5);
+            }
+            if (tick is >= 10 and <= 15)
+            {
+                return new AdmissionSignals(
+                    new AdmissionTrafficWindow(20, 20, 3, 1, 2500),
+                    DbLatencyMs: 420, WorkerAgeSeconds: 5, BrokerAvailable: true, OldestPendingSeconds: 20);
+            }
+            return new AdmissionSignals(
+                new AdmissionTrafficWindow(20, 20, 0, 0, 250),
+                DbLatencyMs: 25, WorkerAgeSeconds: 2, BrokerAvailable: true, OldestPendingSeconds: 1);
         }
     }
 }
