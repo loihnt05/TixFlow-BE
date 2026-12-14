@@ -99,6 +99,31 @@ public sealed class WaitingRoomDeterministicSimulationTests
         Assert.Equal(0.0, result.Fairness.NormalizedTau);
     }
 
+    [Fact]
+    public void DeterministicSimulation_AdaptiveHysteresisAndBoundedAutoCapRemainStableUnderFaults()
+    {
+        var config = new SimulationConfig(
+            RunId: 9001,
+            TotalUsers: 500,
+            MaxConcurrentAdmissions: 50,
+            ConfiguredGrantsPerSecond: 30,
+            InventoryCapacity: 50,
+            StartingReplicas: 3,
+            ReplicaChurnCount: 1,
+            InjectRedisOutage: false,
+            InjectAdaptiveFaults: true,
+            AllowDropoutsAndReconnects: false);
+
+        SimulationResult result = DeterministicWaitingRoomSimulator.Run(config);
+
+        Assert.Contains(0, result.EffectiveRateHistory);
+        Assert.Equal(0, result.HysteresisViolations);
+        Assert.Equal(0, result.BoundedAutoViolations);
+        Assert.Equal(0, result.CapacityViolations);
+        Assert.Equal(0, result.OversoldTickets);
+        Assert.True(result.Fairness.MeetsTarget);
+    }
+
     private sealed record SimulationConfig(
         int RunId,
         int TotalUsers,
