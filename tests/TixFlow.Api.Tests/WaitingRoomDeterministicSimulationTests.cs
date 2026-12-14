@@ -46,6 +46,34 @@ public sealed class WaitingRoomDeterministicSimulationTests
         Assert.True(result.Fairness.MeetsTarget);
     }
 
+    [Fact]
+    public void DeterministicSimulation_SameSeedProducesBitForBitIdenticalResults()
+    {
+        var config = new SimulationConfig(
+            RunId: 424242,
+            TotalUsers: 600,
+            MaxConcurrentAdmissions: 40,
+            ConfiguredGrantsPerSecond: 20,
+            InventoryCapacity: 50,
+            StartingReplicas: 4,
+            ReplicaChurnCount: 5,
+            InjectRedisOutage: true,
+            InjectAdaptiveFaults: true,
+            AllowDropoutsAndReconnects: true);
+
+        SimulationResult first = DeterministicWaitingRoomSimulator.Run(config);
+        SimulationResult second = DeterministicWaitingRoomSimulator.Run(config);
+
+        Assert.Equal(first.TotalTicksSeconds, second.TotalTicksSeconds);
+        Assert.Equal(first.AdmittedObservations.Count, second.AdmittedObservations.Count);
+        Assert.Equal(first.AbandonedCount, second.AbandonedCount);
+        Assert.Equal(first.ReconnectCount, second.ReconnectCount);
+        Assert.Equal(first.Fairness, second.Fairness);
+        Assert.Equal(first.MaxObservedActiveSlots, second.MaxObservedActiveSlots);
+        Assert.Equal(first.EffectiveRateHistory, second.EffectiveRateHistory);
+        Assert.Equal(first.SoldTickets, second.SoldTickets);
+    }
+
     private sealed record SimulationConfig(
         int RunId,
         int TotalUsers,
