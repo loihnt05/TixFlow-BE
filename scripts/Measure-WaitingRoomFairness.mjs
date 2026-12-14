@@ -104,3 +104,15 @@ export function computeKendallTau(observations, targetTau = DEFAULT_TARGET_TAU) 
     meetsTarget: normalizedTau <= targetTau,
   };
 }
+export function parseObservationsText(rawText) {
+  const trimmed = rawText.trim();
+  if (!trimmed) return [];
+  if (trimmed.startsWith("[")) {
+    return JSON.parse(trimmed);
+  }
+  return trimmed
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
+}
