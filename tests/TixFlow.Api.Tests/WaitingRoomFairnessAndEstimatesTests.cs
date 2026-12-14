@@ -20,4 +20,20 @@ public sealed class WaitingRoomFairnessAndEstimatesTests
         Assert.Equal(0, report.MaxBackwardDisplacement);
         Assert.True(report.MeetsTarget);
     }
+
+    [Fact]
+    public void KendallTau_ReversedOrderReturnsOneAndFailsTarget()
+    {
+        string[] joinOrder = ["u1", "u2", "u3", "u4", "u5"];
+        string[] exitOrder = ["u5", "u4", "u3", "u2", "u1"];
+
+        FairnessReport report = KendallTauFairness.Compute(joinOrder, exitOrder);
+
+        Assert.Equal(5, report.SampleSize);
+        Assert.Equal(10, report.DiscordantPairs);
+        Assert.Equal(10, report.TotalPairs);
+        Assert.Equal(1.0, report.NormalizedTau, 12);
+        Assert.Equal(4, report.MaxBackwardDisplacement);
+        Assert.False(report.MeetsTarget);
+    }
 }
