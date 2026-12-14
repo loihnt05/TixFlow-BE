@@ -138,3 +138,10 @@ Tương tự Chương 5 của Koopmans (2024) — nơi tác giả chứng minh t
    - Nếu client retry cùng `Idempotency-Key` và cùng `requestHash`, gate cho phép phát lại (sau đó Idempotency Ledger trên PostgreSQL trả đúng kết quả đã commit).
    - Nếu client dùng lại token đó với `Idempotency-Key` mới hoặc `requestHash` khác, Lua script từ chối ngay tại biên.
 3. *Chống vượt cổng API:* Kiểm tra gate nằm trực tiếp trong `BookingModule` (cả luồng đặt vé trực tiếp lẫn đường gọi từ AI Assistant `/confirm-hold`), không phụ thuộc vào UI frontend.
+### 5.4. Bất biến 4 — An toàn Fail-Closed và Bất biến tồn kho (`oversold = 0`)
+
+**Phát biểu:** Mọi sự cố của tầng Waiting Room (Redis mất kết nối, controller dừng, quyết định thích ứng quá hạn) không bao giờ làm vỡ bất biến tồn kho `0 <= held_quantity + sold_quantity <= total_quantity` và không mở đường tắt cho lưu lượng vượt cổng.
+
+**Lập luận đúng đắn:**
+1. *Fail-closed tại biên:* Khi policy của suất diễn khác `Disabled` và Redis không thể xác minh grant, Hold Gate trả `503 WAITING_ROOM_UNAVAILABLE` kèm `Retry-After` thay vì cho đi qua.
+2. *Bảo vệ hai lớp độc lập:* Ngay cả khi policy bị tắt (`Disabled`) hoặc nhiều khách cùng được cấp quyền đồng thời (ví dụ 1.000 người qua cổng cho 50 vé cuối), tầng PostgreSQL vẫn áp dụng khóa theo thứ tự ID ổn định, conditional `UPDATE` cho vé GA và partial unique index cho ghế cố định (`SeatAllocation`). Vì vậy tính đúng đắn tồn kho (`oversold = 0`) **không phụ thuộc** vào tính đúng đắn của Redis.
