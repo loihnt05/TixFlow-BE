@@ -65,3 +65,27 @@ Dựa trên khung đặc tả của Koopmans (2024) [1] và khoảng cách Kenda
    $$
    Nhờ cấp `sequence` nguyên tử bằng Redis `INCR` và xả đầu hàng trong Lua script đơn luồng trên một Sorted Set dùng chung, TixFlow đạt **Strict FIFO ở tầng server ($\tau_{\text{server}} = 0$)** trong vận hành chuẩn, đồng thời bảo toàn vị trí khi reconnect theo `subject`.
 3. **Năm bất biến đúng đắn đã phân tích:** (i) Duy nhất 1 active entry/subject/suất diễn và thứ tự FIFO theo `sequence`; (ii) `ActiveUsers <= maxConcurrentAdmissions` xuyên suốt `Admitted → Bound → Active → Completed/Expired` kể cả đa replica và sau restart Redis; (iii) Ràng buộc 1-1 giữa `AdmissionToken` và một booking intent (`idempotencyKeyHash + requestHash`); (iv) Ranh giới **fail-closed** (`503 WAITING_ROOM_UNAVAILABLE`) khi Redis lỗi và độc lập hoàn toàn với bất biến `oversold = 0` của PostgreSQL; (v) Ổn định hysteresis và trần cắt giảm dự báo $\le 20\%$ cho bộ điều khiển thích ứng/AI.
+---
+
+## Chương 3 — Triển khai các Phân hệ Chính
+
+### 3.1. Giữ chỗ, Checkout và Thanh toán mô phỏng
+
+Booking khóa tài nguyên theo thứ tự ID ổn định để triệt tiêu deadlock, kiểm tra lại trạng thái mở bán và dùng conditional `UPDATE` cho vé GA; ghế cố định được bảo vệ bằng partial unique index cho `SeatAllocation` đang `Held`/`Sold`. Nhiều item trong một Hold xử lý nguyên tử *all-or-nothing* với deadline 10 phút tính theo đồng hồ PostgreSQL. Cancel và Expiry chuyển trạng thái có điều kiện để chỉ hoàn tồn đúng một lần. Checkout chuyển Hold hợp lệ thành Order theo giá snapshot máy chủ; thanh toán mô phỏng và webhook callback có idempotency riêng và phân xử tranh chấp với Expiry Worker ngay trong transaction. Nguồn: [phase 5](../phase-5-hold-concurrency.md), [phase 6](../phase-6-checkout-payments.md), [tối ưu phase 9](../phase-9-optimization.md).
+
+### 3.2. Phát hành vé QR bất đồng bộ và Phục hồi lỗi
+
+Khi Order chuyển sang `Paid`, sự kiện `OrderPaid` được ghi vào bảng `outbox_messages` trong cùng transaction. Worker Publisher nhận job có lease, gửi persistent message qua RabbitMQ và chờ broker confirm trước khi đánh dấu hoàn tất. Worker Consumer dùng bảng `inbox_messages` cùng ràng buộc duy nhất theo đơn vị `OrderItem` để đảm bảo ngữ nghĩa *at-least-once delivery + idempotent consumer*, chỉ ACK sau khi commit phát hành vé QR. Mã QR được ký bằng khóa bảo mật riêng và kiểm tra ownership/state khi đọc hoặc check-in. Nguồn: [phase 7](../phase-7-worker-tickets.md).
+
+### 3.3. Virtual Waiting Room, Active Session, Điều tiết thích ứng và Dự báo tải (Phases 06–09A)
+
+- **Queue & Capacity (Phase 06, migration `016`):** `RedisWaitingRoomStore` thực thi toàn bộ thao tác `Join`, `GrantNext`, `BindIntent`, `Activate`, `Release`, `Restore` bằng Lua script nguyên tử; `AdmissionTokens` bảo vệ `AdmissionClaim` (`Subject`, `EventSessionId`, `QueueId`, `GrantId`, `Nonce`, `IssuedAtUtc`, `ExpiresAtUtc`) bằng ASP.NET Data Protection (`TixFlow.WaitingRoom.Admission.v1`).
+- **Active Session Lifecycle (Phase 07, migration `017`):** Lease được giữ trong `wr:active:{eventSessionId}` từ lúc `Admitted` (2 phút) → `Bound` (60 giây khi vào Hold Gate) → `Active` (đến đúng `holds.expires_at_utc`) và chỉ giải phóng khi Lua đối chiếu khớp `holdId`. `PolicyLeaseReconciler` dựng lại lease từ `holds.admission_queue_id` trong PostgreSQL trước khi cấp grant sau restart. Nguồn: [Phase 07](../phase-7-waiting-room-active-session.md).
+- **Adaptive Admission & Chống lạm dụng (Phase 08, migrations `018`–`019`):** `AdaptiveBudgetUpdater` kết hợp tín hiệu Hold 30 giây (p95 bucket, 429/5xx), độ trễ DB probe và `processing_metrics` của Worker/RabbitMQ để phân loại `Healthy`/`Degraded`/`Stopped` (giảm 50% khi `Degraded`, về `0` khi `Stopped`, cần 3 cửa sổ `Healthy` liên tiếp để tăng tối đa 10%/cửa sổ; quyết định quá 15 giây tự dừng). Lịch sử quyết định lưu PostgreSQL 7 ngày và dọn mỗi giờ. Tầng chống lạm dụng áp quota Redis theo subject/IP và hỗ trợ Cloudflare Turnstile tùy chọn (mặc định tắt). Nguồn: [Phase 08](../phase-8-adaptive-admission.md).
+- **AI Dự báo tải (Phase 09A):** Cài đặt thu thập tín hiệu 60 giây, log `ShadowForecast`, huấn luyện mô hình ridge regression có kiểm tra SHA-256 (`Train-WaitingRoomForecast.mjs`, `Evaluate-WaitingRoomForecast.mjs`), metric `Advisory` và chế độ `BoundedAuto` (mặc định tắt, giảm tối đa 20%, chỉ cho phép trên allowlist 1–10 suất diễn khi `Healthy`). Nguồn: [Đặc tả AI dự báo tải](../ai-predictive-admission-spec.md).
+
+### 3.4. AI Booking Assistant có xác nhận và Tái cấu trúc mã nguồn
+
+Assistant trang bị 4 typed tool chỉ đọc (tìm event, xem detail, kiểm tra availability, chuẩn bị hold) và không có tool thanh toán hay đọc order tùy ý. `prepare-hold` không giữ tồn kho mà trả về `ConfirmationToken` gắn `subject`, `purpose` và hạn dùng; chỉ khi người dùng gửi `confirmed: true` thì `/confirm-hold` mới gọi Booking API (đi qua đầy đủ Hold Gate của Waiting Room nếu suất diễn đang bật phòng chờ). Nguồn: [phase 11](../phase-11-ai-assistant.md), [phase11-cases.json](../evaluation/phase11-cases.json).
+
+Ngoài ra, ngày 12/12/2026 toàn bộ hai repository `tixflow-backend` và `tixflow-frontend` đã được tái cấu trúc (tách module handler/mapper/Lua script ở backend và hook/component ở frontend) để nâng cao tính bảo trì cho giai đoạn nghiệm thu cuối.
