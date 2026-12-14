@@ -113,3 +113,17 @@ Tương tự Chương 5 của Koopmans (2024) — nơi tác giả chứng minh t
 **Lập luận đúng đắn:**
 1. *Duy nhất khi Join:* Thao tác `JoinAsync` thực thi nguyên tử bằng Lua script trên Redis. Script kiểm tra khóa ánh xạ `subject → queueId` của suất diễn trước khi cấp `INCR sequence`. Nếu đã tồn tại `queueId` ở trạng thái `Waiting` hoặc `Admitted` chưa hết hạn, script chỉ gia hạn TTL và trả lại bản ghi cũ mà không tạo `sequence` mới. Vì Redis thực thi Lua đơn luồng nguyên tử (*single-threaded atomic execution*), hai request `Join` đồng thời từ cùng một `subject` tới hai API replica khác nhau được tuần tự hóa hoàn toàn, không thể sinh hai entry.
 2. *Bảo toàn thứ tự FIFO khi Grant:* Hàng chờ lưu trong Sorted Set với score bằng `sequence`. Lua script `GrantNext` lấy phần tử đầu tập (score nhỏ nhất), bỏ qua/dọn sạch các phần tử đã hết hạn hoặc bị hủy, rồi chuyển phần tử hợp lệ đầu tiên sang `Admitted`. Do mọi API replica gọi cùng một Lua script trên cùng Sorted Set, thứ tự `Admitted` luôn tăng nghiêm ngặt theo `sequence`.
+### 5.2. Bất biến 2 — Sức chứa phiên hoạt động có chặn trên (`ActiveUsers <= maxConcurrentAdmissions`)
+
+**Phát biểu:** Với mọi suất diễn đang `Active`, tổng số slot đang giữ quyền ở các trạng thái `Admitted`, `Bound` và `Active` không bao giờ vượt quá `maxConcurrentAdmissions`, kể cả khi nhiều API replica cấp phát đồng thời hoặc sau khi Redis/API khởi động lại.
+
+**Lập luận đúng đắn:**
+1. *Cấp phát nguyên tử:* Trước khi cấp một grant mới, Lua script `GrantNext` dọn các thành viên có score `expiresAtUnixMs <= now` trong `wr:active:{eventSessionId}`, sau đó kiểm tra đồng thời hai điều kiện:
+   - `ZCARD(wr:active:{eventSessionId}) < maxConcurrentAdmissions`
+   - Ngân sách trong cửa sổ giây hiện tại (tĩnh hoặc thích ứng) còn dương.
+   Chỉ khi cả hai thỏa mãn, script mới thêm `queueId` vào `wr:active:{eventSessionId}` với TTL 2 phút trong cùng một bước nguyên tử. Do đó $k$ replica gọi đồng thời không thể vượt trần `maxConcurrentAdmissions`.
+2. *Chuyển tiếp bảo toàn slot (không giải phóng sớm, không rò slot):*
+   - Khi client gửi `POST /api/v1/holds`, `BindIntentAsync` chuyển lease từ `Admitted` → `Bound` (TTL 60 giây) trong khi giữ nguyên phần tử trong `wr:active:{eventSessionId}`.
+   - Khi transaction PostgreSQL commit Hold thành công (ghi `holds.admission_queue_id`), `ActivateAsync` cập nhật điểm hết hạn của chính phần tử đó sang đúng `holds.expires_at_utc` (`Active`). Nếu transaction thất bại, lease `Bound` tự hết hạn sau 60 giây.
+   - Khi Hold bị hủy, hết hạn hoặc Order hoàn tất thanh toán, `ReleaseAsync` dùng Lua script **so khớp đúng `holdId`** trước khi xóa khỏi `wr:active:{eventSessionId}` — ngăn chặn việc một lệnh release lặp hoặc nhầm Hold giải phóng slot của phiên khác.
+3. *Phục hồi sau restart:* Trước khi bất kỳ vòng controller nào gọi `GrantNext`, `PolicyLeaseReconciler` đọc các Hold đang `Active` (có `admission_queue_id`) từ PostgreSQL và gọi `RestoreAsync` để dựng lại các lease tương ứng trong `wr:active:{eventSessionId}`. Do đó tổng số slot được phục hồi **trước** khi cấp thêm lượt mới, duy trì bất biến sau restart Redis.
