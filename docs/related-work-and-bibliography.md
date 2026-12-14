@@ -53,3 +53,12 @@ Luận văn của Josja Koopmans (Radboud University, 2024) [1] thiết kế và
   - Ước lượng vị trí sơ khai (`vị trí cục bộ × số nút`) sai lệch lớn khi gần đầu hàng; chưa có ước lượng thời gian chờ (*ETA*).
   - Luôn đưa mọi người dùng vào hàng chờ kể cả khi tải thấp (*chưa có dynamic activation*).
   - Tách biệt với nghiệp vụ tồn kho/giữ chỗ và chưa có điều tiết thích ứng theo sức khỏe DB/API phía sau.
+---
+
+## 3. Phân tích Các Hàng đợi Ưu tiên Phân tán Liên quan
+
+Bên cạnh QPID [4], ba hướng thiết kế hàng đợi ưu tiên phân tán nổi bật trong tài liệu học thuật và công nghiệp là:
+
+1. **FOQS — Scaling a Distributed Priority Queue (Meta, Nanavati & Joshi, 2021 [9]):** Lưu trữ và sắp xếp phần tử bằng cụm cơ sở dữ liệu phân tán (MySQL) để các nút ứng dụng hoàn toàn *stateless*, dễ hỗ trợ các thao tác phụ trợ như đếm tổng phần tử hoặc xóa phần tử giữa hàng. Tuy nhiên, FOQS đẩy toàn bộ bài toán dự phòng và sắp xếp nghiêm ngặt xuống tầng DB và tăng độ phức tạp vận hành lưu trữ bền vững.
+2. **SprayList (Alistarh et al., 2015 [2]):** Cấu trúc hàng đợi ưu tiên nới lỏng (*relaxed priority queue*) có khả năng mở rộng cao cho môi trường đa luồng/phân tán bằng cách chấp nhận lấy phần tử trong vùng cận đỉnh thay vì đúng phần tử nhỏ nhất tuyệt đối, đổi công bằng chặt lấy thông lượng.
+3. **A Scalable Relaxed Distributed Priority Queue (Lin & Liang, 2020 [7]):** Xây dựng trên các hàng đợi cục bộ tương tự QPID nhưng khi xả hàng chỉ lấy mẫu ngẫu nhiên một số nút rồi chọn phần tử ưu tiên nhất trong tập mẫu. Cách này giúp thêm/xóa nút rất đơn giản nhưng tính công bằng suy giảm mạnh khi số nút tăng (người dùng thiếu may mắn có thể bị kẹt rất lâu phía sau vị trí công bằng của mình) [1].
