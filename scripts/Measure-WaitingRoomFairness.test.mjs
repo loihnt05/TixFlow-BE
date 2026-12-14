@@ -20,3 +20,17 @@ test("perfect FIFO yields normalized tau = 0", () => {
   assert.equal(result.maxBackwardDisplacement, 0);
   assert.equal(result.meetsTarget, true);
 });
+test("fully reversed order yields normalized tau = 1", () => {
+  const rows = [
+    { entryId: "a", joinedAtOrder: 1, admittedAtOrder: 4 },
+    { entryId: "b", joinedAtOrder: 2, admittedAtOrder: 3 },
+    { entryId: "c", joinedAtOrder: 3, admittedAtOrder: 2 },
+    { entryId: "d", joinedAtOrder: 4, admittedAtOrder: 1 },
+  ];
+  const result = computeKendallTau(rows);
+  assert.equal(result.discordantPairs, 6);
+  assert.equal(result.totalPairs, 6);
+  assert.equal(result.normalizedTau, 1);
+  assert.equal(result.maxBackwardDisplacement, 3);
+  assert.equal(result.meetsTarget, false);
+});
