@@ -37,7 +37,26 @@ public sealed class LocalUserMiddleware(RequestDelegate next, IConfiguration con
                     && (context.Request.Path.StartsWithSegments("/api/v1/waiting-room")
                         || context.Request.Path.StartsWithSegments("/api/v1/holds"));
                 Stopwatch? timer = measure ? Stopwatch.StartNew() : null;
-                User user = await synchronizer.SynchronizeAsync(profile, context.RequestAborted);
+                WaitingRoomIdentityCache? identityCache =
+                    context.RequestServices.GetService<WaitingRoomIdentityCache>();
+                bool allowStatusCache = HttpMethods.IsGet(context.Request.Method)
+                    && context.Request.Path.StartsWithSegments("/api/v1/waiting-room/status");
+
+                User user;
+                if (allowStatusCache && identityCache is not null
+                    && identityCache.TryGetActive(profile, out User cachedUser))
+                {
+                    user = cachedUser;
+                }
+                else
+                {
+                    user = await synchronizer.SynchronizeAsync(profile, context.RequestAborted);
+                    if (user.Status == UserStatus.Active)
+                        identityCache?.RememberActive(user);
+                    else
+                        identityCache?.Invalidate(profile.Subject);
+                }
+
                 if (timer is not null)
                     logger.LogInformation("WaitingRoomTiming identity {Path} {ElapsedMs}",
                         context.Request.Path.Value, timer.Elapsed.TotalMilliseconds);
