@@ -20,4 +20,17 @@ public static class WaitingRoomEstimates
             return currentPosition;
         return Math.Min(currentPosition.Value, previousPosition.Value);
     }
+
+    /// <summary>
+    /// Estimates wait duration in seconds from queue position and the current effective admission rate.
+    /// Returns null when position is unavailable or admissions are paused/stopped (rate &lt;= 0).
+    /// </summary>
+    public static int? EstimateWaitSeconds(long? positionEstimate, int effectiveGrantsPerSecond)
+    {
+        if (positionEstimate is null or <= 0 || effectiveGrantsPerSecond <= 0)
+            return null;
+
+        long seconds = (positionEstimate.Value + effectiveGrantsPerSecond - 1) / effectiveGrantsPerSecond;
+        return (int)Math.Clamp(seconds, 1, MaxEstimatedWaitSeconds);
+    }
 }
