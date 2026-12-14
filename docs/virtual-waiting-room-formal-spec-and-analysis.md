@@ -42,3 +42,9 @@ Các cấu trúc dữ liệu thực tế trong mã nguồn TixFlow (`IWaitingRoo
    - `ExpiresAtUnixMs (long)`: hạn hiệu lực hiện hành (5 phút TTL chờ hoặc 2 phút TTL grant).
    - `PositionEstimate (long?)`: vị trí ước lượng trong hàng đợi (`ZRANK` trên Sorted Set Redis — chính xác hơn phép nhân `local_pos * N` ở Koopmans Mục 9.1).
    - `GrantId (Guid?)`: định danh lượt cấp quyền khi chuyển sang `Admitted`.
+2. **`AdmissionClaim` / `AdmissionToken`** *(được bảo vệ bằng `Microsoft.AspNetCore.DataProtection` với purpose `"TixFlow.WaitingRoom.Admission.v1"`, tương đương `Pass` có chữ ký mật mã trong Koopmans, Phụ lục A.1.2)*:
+   - `Subject (string)`: định danh OIDC `sub` của Customer (chống đánh cắp token dùng cho tài khoản khác).
+   - `EventSessionId (Guid)`: chống dùng token của suất diễn A sang suất diễn B.
+   - `QueueId (Guid)` & `GrantId (Guid)`: liên kết chặt với bản ghi trạng thái trên Redis để chống tái sử dụng sau khi hết hạn hoặc đã giải phóng.
+   - `Nonce (Guid)`: giá trị ngẫu nhiên duy nhất cho mỗi lần phát hành token.
+   - `IssuedAtUtc`, `ExpiresAtUtc (DateTimeOffset)`: cửa sổ hiệu lực ngắn (2 phút).
