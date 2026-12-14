@@ -54,8 +54,8 @@ sequenceDiagram
   participant PG as PostgreSQL
   participant Worker
   participant MQ as RabbitMQ
-  Customer->>API: Hold (Idempotency-Key)
-  API->>PG: Transaction, khóa, conditional reserve
+  Customer->>API: Hold (Idempotency-Key + X-Admission-Token)
+  API->>PG: Transaction, khóa thứ tự, conditional reserve
   PG-->>API: Commit hold + ledger
   API-->>Customer: Hold ID + deadline
   Customer->>API: Checkout, payment mock
@@ -89,10 +89,10 @@ sequenceDiagram
   Assistant-->>UI: Proposal + protected confirmation token
   Note over Assistant,Booking: Prepare chưa giữ tồn, model không có payment tool
   Customer->>UI: Xác nhận giữ vé
-  UI->>Assistant: confirmed=true + token
+  UI->>Assistant: confirmed=true + token (+ admissionToken nếu có WR)
   Assistant->>Assistant: Kiểm tra subject/purpose/expiry
   Assistant->>Booking: Hold với JWT người dùng + stable key
-  Booking->>Booking: Kiểm tra quote, quyền và tồn trong transaction
+  Booking->>Booking: Kiểm tra WR Gate, quote, quyền và tồn trong transaction
   Booking-->>UI: Hold hoặc conflict
 ```
 
