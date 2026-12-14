@@ -127,3 +127,14 @@ Tương tự Chương 5 của Koopmans (2024) — nơi tác giả chứng minh t
    - Khi transaction PostgreSQL commit Hold thành công (ghi `holds.admission_queue_id`), `ActivateAsync` cập nhật điểm hết hạn của chính phần tử đó sang đúng `holds.expires_at_utc` (`Active`). Nếu transaction thất bại, lease `Bound` tự hết hạn sau 60 giây.
    - Khi Hold bị hủy, hết hạn hoặc Order hoàn tất thanh toán, `ReleaseAsync` dùng Lua script **so khớp đúng `holdId`** trước khi xóa khỏi `wr:active:{eventSessionId}` — ngăn chặn việc một lệnh release lặp hoặc nhầm Hold giải phóng slot của phiên khác.
 3. *Phục hồi sau restart:* Trước khi bất kỳ vòng controller nào gọi `GrantNext`, `PolicyLeaseReconciler` đọc các Hold đang `Active` (có `admission_queue_id`) từ PostgreSQL và gọi `RestoreAsync` để dựng lại các lease tương ứng trong `wr:active:{eventSessionId}`. Do đó tổng số slot được phục hồi **trước** khi cấp thêm lượt mới, duy trì bất biến sau restart Redis.
+### 5.3. Bất biến 3 — Ràng buộc ý định đơn và Chống vượt cổng (*Single-Intent Binding & Anti-Bypass*)
+
+**Phát biểu:** Một `AdmissionToken` hợp lệ chỉ có thể được sử dụng bởi đúng `subject` cho đúng `eventSessionId` và chỉ kích hoạt được tối đa **một** giao dịch giữ vé (`booking intent`), nhưng vẫn cho phép retry an toàn khi client mất kết nối.
+
+**Lập luận đúng đắn:**
+1. *Chống giả mạo & tráo đổi:* `AdmissionToken` được mã hóa và xác thực toàn vẹn bằng ASP.NET Data Protection (`TixFlow.WaitingRoom.Admission.v1`). Hold Gate giải mã và đối chiếu `claim.Subject == jwtSub`, `claim.EventSessionId == request.EventSessionId`, `claim.ExpiresAtUtc > now`.
+2. *Ràng buộc ý định đơn:* `BindIntentAsync` lưu cặp `(idempotencyKeyHash, requestHash)` gắn với `(queueId, grantId)` trong Redis:
+   - Nếu lần gọi đầu tiên, trạng thái chuyển từ `Admitted` → `Bound` và cho phép đi vào transaction Hold.
+   - Nếu client retry cùng `Idempotency-Key` và cùng `requestHash`, gate cho phép phát lại (sau đó Idempotency Ledger trên PostgreSQL trả đúng kết quả đã commit).
+   - Nếu client dùng lại token đó với `Idempotency-Key` mới hoặc `requestHash` khác, Lua script từ chối ngay tại biên.
+3. *Chống vượt cổng API:* Kiểm tra gate nằm trực tiếp trong `BookingModule` (cả luồng đặt vé trực tiếp lẫn đường gọi từ AI Assistant `/confirm-hold`), không phụ thuộc vào UI frontend.
