@@ -1,8 +1,6 @@
 using System.Diagnostics;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using TixFlow.Application.WaitingRoom;
-using TixFlow.Domain.Events;
 using TixFlow.Domain.WaitingRoom;
 using TixFlow.Infrastructure.Persistence;
 using static TixFlow.Api.Modules.WaitingRoom.WaitingRoomHttpHelpers;
@@ -15,6 +13,7 @@ internal static class WaitingRoomJoinHandler
         JoinRequest request,
         HttpContext context,
         TixFlowDbContext db,
+        WaitingRoomSaleStateCache saleState,
         IServiceProvider services,
         IWaitingRoomAbuseStore abuse,
         IAdmissionBudgetStore budgets,
@@ -32,23 +31,15 @@ internal static class WaitingRoomJoinHandler
             .GetValue<bool>("WaitingRoom:DiagnosticsEnabled");
         Stopwatch? timer = measure ? Stopwatch.StartNew() : null;
 
-        var session = await db.EventSessions.AsNoTracking()
-            .Where(item => item.Id == request.EventSessionId)
-            .Select(item => new { item.Status, EventStatus = item.Event.Status })
-            .SingleOrDefaultAsync(ct);
-        double sessionDbMs = timer?.Elapsed.TotalMilliseconds ?? 0;
-        if (session is null) return Problem(404, "SESSION_NOT_FOUND");
-        if (session.EventStatus != EventStatus.Published
-            || session.Status is SessionStatus.SoldOut or SessionStatus.Cancelled or SessionStatus.Completed)
-            return Problem(409, "SALES_WINDOW_CLOSED");
-
-        timer?.Restart();
-        WaitingRoomPolicy? policy = await db.WaitingRoomPolicies.AsNoTracking()
-            .SingleOrDefaultAsync(item => item.EventSessionId == request.EventSessionId, ct);
-        double policyDbMs = timer?.Elapsed.TotalMilliseconds ?? 0;
-        if (policy is null || policy.State == WaitingRoomPolicyState.Disabled)
+        // Collapse simultaneous joins for the same hot session into one DB query per 100 ms per replica;
+        // Booking still verifies live session/policy state inside the Hold transaction.
+        WaitingRoomSaleSnapshot sale = await saleState.GetSnapshotAsync(request.EventSessionId, db, ct);
+        double salePolicyDbMs = timer?.Elapsed.TotalMilliseconds ?? 0;
+        if (!sale.SessionExists) return Problem(404, "SESSION_NOT_FOUND");
+        if (sale.SessionClosed) return Problem(409, "SALES_WINDOW_CLOSED");
+        if (sale.PolicyState is null or WaitingRoomPolicyState.Disabled)
             return Results.Ok(new { data = new { mode = "Direct" } });
-        if (policy.State == WaitingRoomPolicyState.Closed)
+        if (sale.PolicyState == WaitingRoomPolicyState.Closed)
             return Problem(409, "WAITING_ROOM_CLOSED");
 
         string subject = context.User.FindFirst("sub")!.Value;
@@ -69,13 +60,13 @@ internal static class WaitingRoomJoinHandler
             context.RequestServices.GetRequiredService<ILoggerFactory>()
                 .CreateLogger("TixFlow.WaitingRoom.Diagnostics")
                 .LogInformation(
-                    "WaitingRoomTiming join SessionDbMs {SessionDbMs} PolicyDbMs {PolicyDbMs} AbuseMs {AbuseMs} RedisMs {RedisMs}",
-                    sessionDbMs, policyDbMs, abuseMs, timer!.Elapsed.TotalMilliseconds);
+                    "WaitingRoomTiming join SalePolicyMs {SalePolicyMs} AbuseMs {AbuseMs} RedisMs {RedisMs}",
+                    salePolicyDbMs, abuseMs, timer!.Elapsed.TotalMilliseconds);
 
-        int effectiveRate = policy.State == WaitingRoomPolicyState.Active
-            ? (policy.AdaptiveEnabled
-                ? (await budgets.CurrentAsync(request.EventSessionId, ct))?.EffectiveRate ?? policy.MaxGrantsPerSecond
-                : policy.MaxGrantsPerSecond)
+        int effectiveRate = sale.PolicyState == WaitingRoomPolicyState.Active
+            ? (sale.AdaptiveEnabled
+                ? (await budgets.CurrentAsync(request.EventSessionId, ct))?.EffectiveRate ?? sale.MaxGrantsPerSecond
+                : sale.MaxGrantsPerSecond)
             : 0;
         int? estimatedWaitSeconds = entry.Status == "Waiting"
             ? WaitingRoomEstimates.EstimateWaitSeconds(entry.PositionEstimate, effectiveRate)

@@ -7,12 +7,14 @@ using TixFlow.Infrastructure.Persistence;
 namespace TixFlow.Api.Modules.WaitingRoom;
 
 public sealed record WaitingRoomSaleSnapshot(
+    bool SessionExists,
+    bool SessionClosed,
     bool? IsClosed,
     WaitingRoomPolicyState? PolicyState,
     int MaxGrantsPerSecond,
     bool AdaptiveEnabled);
 
-// A short, bounded cache collapses simultaneous status polls for the same sale.
+// A short, bounded cache collapses simultaneous join/status reads for the same sale.
 // A stale open result can be returned for at most 100 ms; Booking still checks sale state.
 public sealed class WaitingRoomSaleStateCache : IDisposable
 {
@@ -22,6 +24,8 @@ public sealed class WaitingRoomSaleStateCache : IDisposable
 
     public async Task<bool?> IsClosedAsync(Guid sessionId, TixFlowDbContext db, CancellationToken ct) =>
         (await GetSnapshotAsync(sessionId, db, ct)).IsClosed;
+
+    public void Invalidate(Guid sessionId) => cache.Remove(sessionId);
 
     public async Task<WaitingRoomSaleSnapshot> GetSnapshotAsync(
         Guid sessionId, TixFlowDbContext db, CancellationToken ct)
@@ -53,8 +57,10 @@ public sealed class WaitingRoomSaleStateCache : IDisposable
                 .SingleOrDefaultAsync(ct);
 
             WaitingRoomSaleSnapshot snapshot = row is null
-                ? new WaitingRoomSaleSnapshot(null, null, 0, false)
+                ? new WaitingRoomSaleSnapshot(false, true, null, null, 0, false)
                 : new WaitingRoomSaleSnapshot(
+                    true,
+                    row.SessionClosed,
                     row.SessionClosed
                         || row.Policy is { State: WaitingRoomPolicyState.Closed or WaitingRoomPolicyState.Disabled },
                     row.Policy?.State,

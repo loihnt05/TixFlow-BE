@@ -43,7 +43,8 @@ public static class WaitingRoomManagementModule
     }
 
     private static async Task<IResult> PutAsync(Guid sessionId, WaitingRoomPolicyChange request,
-        HttpContext context, TixFlowDbContext db, IConnectionMultiplexer redis, CancellationToken ct)
+        HttpContext context, TixFlowDbContext db, IConnectionMultiplexer redis,
+        WaitingRoomSaleStateCache saleState, CancellationToken ct)
     {
         if (!Enum.IsDefined(request.State) || request.MaxGrantsPerSecond is < 1 or > 1000
             || request.MaxConcurrentAdmissions is < 1 or > 100000
@@ -101,6 +102,7 @@ public static class WaitingRoomManagementModule
                     }), context.Connection.RemoteIpAddress?.ToString()));
                 await db.SaveChangesAsync(ct);
                 await tx.CommitAsync(ct);
+                saleState.Invalidate(sessionId);
                 return Results.Ok(ToResponse(sessionId, policy, queueDepth));
             });
         }
