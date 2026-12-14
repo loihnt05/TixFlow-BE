@@ -35,4 +35,46 @@ public static class KendallTauFairness
         if (joinOrder.Count != exitOrder.Count)
             throw new ArgumentException("Join and exit orders must contain the same number of entries.");
     }
+
+    private static long CountInversions(int[] values)
+    {
+        int[] buffer = new int[values.Length];
+        return MergeSortAndCount(values, buffer, 0, values.Length - 1);
+    }
+
+    private static long MergeSortAndCount(int[] arr, int[] buffer, int left, int right)
+    {
+        if (left >= right) return 0;
+        int mid = left + ((right - left) / 2);
+        long count = MergeSortAndCount(arr, buffer, left, mid);
+        count += MergeSortAndCount(arr, buffer, mid + 1, right);
+        count += Merge(arr, buffer, left, mid, right);
+        return count;
+    }
+
+    private static long Merge(int[] arr, int[] buffer, int left, int mid, int right)
+    {
+        int i = left;
+        int j = mid + 1;
+        int k = left;
+        long inversions = 0;
+
+        while (i <= mid && j <= right)
+        {
+            if (arr[i] <= arr[j])
+            {
+                buffer[k++] = arr[i++];
+            }
+            else
+            {
+                buffer[k++] = arr[j++];
+                inversions += (mid - i + 1);
+            }
+        }
+
+        while (i <= mid) buffer[k++] = arr[i++];
+        while (j <= right) buffer[k++] = arr[j++];
+        Array.Copy(buffer, left, arr, left, right - left + 1);
+        return inversions;
+    }
 }
