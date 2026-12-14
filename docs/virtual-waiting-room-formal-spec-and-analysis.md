@@ -48,3 +48,9 @@ Các cấu trúc dữ liệu thực tế trong mã nguồn TixFlow (`IWaitingRoo
    - `QueueId (Guid)` & `GrantId (Guid)`: liên kết chặt với bản ghi trạng thái trên Redis để chống tái sử dụng sau khi hết hạn hoặc đã giải phóng.
    - `Nonce (Guid)`: giá trị ngẫu nhiên duy nhất cho mỗi lần phát hành token.
    - `IssuedAtUtc`, `ExpiresAtUtc (DateTimeOffset)`: cửa sổ hiệu lực ngắn (2 phút).
+3. **`WaitingRoomLease`** *(bản ghi trong Sorted Set `wr:active:{eventSessionId}`)*:
+   - Lưu `QueueId`, `HoldId?`, `Status` (`Admitted` / `Bound` / `Active`) và `ExpiresAtUnixMs` làm score trong Redis Sorted Set, cho phép dọn dẹp lease quá hạn và kiểm tra sức chứa `ZCARD` trong một thao tác Lua nguyên tử.
+
+4. **`WaitingRoomPolicy`** *(lưu bền vững trong PostgreSQL, bảng `waiting_room_policies`)*:
+   - `State`: `Disabled` | `Active` | `Paused` | `Closed` (mặc định `Disabled`).
+   - `MaxGrantsPerSecond` (`1..1000`), `MaxConcurrentAdmissions` (`1..100000`, mặc định `500`), `AdaptiveEnabled` (mặc định `false`), `Version` (tăng đơn điệu phục vụ optimistic concurrency và audit log).
