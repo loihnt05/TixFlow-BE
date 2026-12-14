@@ -106,7 +106,25 @@ public sealed class WaitingRoomDeterministicSimulationTests
                         : activeReplicas + 1;
                 }
 
-                // [REDIS_OUTAGE_HOOK]
+                int outageStart = config.InjectRedisOutage ? 10 : -1;
+                int outageEnd = config.InjectRedisOutage ? 13 : -1;
+                if (config.InjectRedisOutage && tick == outageStart)
+                {
+                    redisAvailable = false;
+                    activeRedisLeases.Clear();
+                }
+                else if (config.InjectRedisOutage && tick == outageEnd)
+                {
+                    redisAvailable = true;
+                    foreach ((string subject, int holdExpiry) in durableDbActiveHolds)
+                    {
+                        if (holdExpiry > tick)
+                        {
+                            activeRedisLeases[subject] = holdExpiry;
+                            reconciledAfterRecovery++;
+                        }
+                    }
+                }
 
                 foreach (string expired in activeRedisLeases.Where(kv => kv.Value <= tick).Select(kv => kv.Key).ToArray())
                     activeRedisLeases.Remove(expired);
