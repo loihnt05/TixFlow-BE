@@ -15,3 +15,15 @@ Ngược lại, bài toán đặt vé sự kiện của **TixFlow** có đặc t
 2. Phải đảm bảo **tính bất biến giao dịch tồn kho cứng (`oversold = 0`)** cho cả vé số lượng (*General Admission*) lẫn vé ghế cố định (*Reserved Seating*), kết hợp xử lý retry (*idempotency*), thanh toán bất đồng bộ và đối soát vé QR.
 
 Phần dưới đây phân tích các nhóm giải pháp tiêu biểu trong công nghiệp và học thuật, từ đó làm rõ vị trí kiến trúc và sự đánh đổi (*trade-offs*) của TixFlow.
+---
+
+## 2. Phân tích Các Hệ thống Virtual Waiting Room Tiêu biểu
+
+### 2.1. Cloudflare Waiting Room (2021–2023)
+
+Cloudflare xây dựng phòng chờ ảo trên nền mạng biên phân tán **Cloudflare Workers và Durable Objects** (Semeria, Thomas, & Jacob, 2021 [10]; Thomas, 2023 [11]):
+- **Cơ chế xếp hàng:** Gom tất cả người dùng đến trong cùng một cửa sổ **1 phút** vào chung một nhóm (*1-minute bucket*). Các nút mạng trao đổi tổng số lượng người dùng trong từng bucket thay vì trạng thái từng cá nhân.
+- **Cơ chế xả hàng (*eviction*):** Xả toàn bộ các bucket cũ nhất hoặc xả một phần của bucket biên. Với người dùng nằm trong bucket bị xả một phần, việc ai được vào trước mang tính **ngẫu nhiên**.
+- **Kích hoạt động (*dynamic activation*):** Chỉ đưa khách vào phòng chờ khi số người truy cập thực tế vượt ngưỡng cấu hình, tránh tạo ma sát khi lưu lượng thấp [11].
+- **Ưu điểm:** Khối lượng dữ liệu trao đổi giữa các nút bị chặn trên và dễ dự đoán, mang lại thông lượng gần như không giới hạn ở quy mô toàn cầu.
+- **Hạn chế:** Thứ tự ra khỏi hàng chờ thường xuyên lệch khỏi FIFO thực sự (chỉ tạo *"cảm giác công bằng"* ở mức độ phút); phụ thuộc chặt vào hạ tầng độc quyền Cloudflare và tách rời với trạng thái tồn kho chi tiết của ứng dụng phía sau.
