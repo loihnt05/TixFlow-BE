@@ -169,3 +169,39 @@ Kế thừa các phân tích từ Koopmans (2024) [1] và kết quả thực ngh
 2. **Áp dụng Deterministic Simulation Testing [12]** cho vòng lặp Adaptive/Predictive Controller nhằm phát hiện các kịch bản biên dưới nhiễu mạng và suy giảm tài nguyên.
 3. **Kích hoạt hàng chờ động khi tải thấp** (*dynamic activation* [1][11]) giúp giảm ma sát người dùng ở chế độ lưu lượng thấp mà vẫn bảo vệ hệ thống khi có đột biến.
 4. **Ước lượng thời gian chờ (ETA) có khoảng tin cậy và hiển thị vị trí đơn điệu** (không nhảy ngược vị trí chờ [1]), kết hợp hoàn thiện đánh giá mô hình AI dự báo tải (`Phase 09A`) trên tập dữ liệu nhiều suất diễn thực tế.
+---
+
+## Tài liệu Tham khảo Học thuật
+
+- **[1]** Josja Koopmans. *"Distributed Virtual Waiting Room"*. Bachelor's Thesis Computing Science, Radboud University, July 28, 2024.
+- **[2]** Dan Alistarh et al. *"The SprayList: A Scalable Relaxed Priority Queue"*. ACM SIGPLAN Notices, 50(8):11–20, Dec. 2015. DOI: `10.1145/2858788.2688523`.
+- **[3]** Amazon AWS. *Virtual Waiting Room on AWS*. AWS Solutions Implementation.
+- **[4]** Ratan Bajpai, Krishna Kishore Dhara, and Venkatesh Krishnaswamy. *"QPID: A Distributed Priority Queue with Item Locality"*. IEEE ISPA 2008, pp. 215–223. DOI: `10.1109/ISPA.2008.90`.
+- **[5]** Abhinandan Das, Indranil Gupta, and Ashish Motivala. *"SWIM: Scalable Weakly-consistent Infection-style Process Group Membership Protocol"*. IEEE DSN 2002, pp. 303–312. DOI: `10.1109/DSN.2002.1028914`.
+- **[6]** M. G. Kendall. *"A New Measure of Rank Correlation"*. Biometrika, 30(1/2):81–93, 1938. DOI: `10.2307/2332226`.
+- **[7]** Bill S. Lin and Xiaohua Victor Liang. *"A Scalable Relaxed Distributed Priority Queue"*. Stanford University CS244B, Spring 2020.
+- **[8]** Samuel Madden et al. *"TAG: A Tiny AGgregation Service for Ad-Hoc Sensor Networks"*. USENIX OSDI 2002. DOI: `10.1145/844128.844142`.
+- **[9]** Akshay Nanavati and Girish Joshi. *"FOQS: Scaling a Distributed Priority Queue"*. Engineering at Meta, Feb. 2021.
+- **[10]** Fabienne Semeria, George Thomas, and Mathew Jacob. *"Building Waiting Room on Workers and Durable Objects"*. The Cloudflare Blog, June 2021.
+- **[11]** George Thomas. *"How Waiting Room Makes Queueing Decisions on Cloudflare's Highly Distributed Network"*. The Cloudflare Blog, Sept. 20, 2023.
+- **[12]** Will Wilson. *"Testing Distributed Systems w/ Deterministic Simulation"*. FoundationDB / Strange Loop, Sept. 2014.
+
+*(Danh mục đầy đủ kèm URL/DOI và phân tích đối chiếu nằm tại [related-work-and-bibliography.md](../related-work-and-bibliography.md).)*
+
+---
+
+## Phụ lục — Truy vết Bằng chứng
+
+| Khẳng định | Bằng chứng gốc / Tài liệu |
+|---|---|
+| 106 test đạt (mốc 24/10) | `artifacts/phase13/verification/phase13-regression.trx` |
+| 156–157 test đạt (mốc 12/2026) | [Phase 08](../phase-8-adaptive-admission.md), [báo cáo Phase 09](../reports/waiting-room-phase09-scale-20261203.md) |
+| So sánh burst Phase 9 (TestServer) | `docs/reports/optimized-v1/reference-concurrency.json`, `concurrency.json`, [measured-results](measured-results.md) |
+| HTTP Smoke/Ramp/Spike & Soak cũ (22/10) | `evidence-summary.json`, `artifacts/phase10/campaign-20261022T131923523Z/status.json` |
+| Waiting Room 5.000 join (3 cặp) & Soak 30 phút đạt | [waiting-room-phase09-scale-20261203.md](../reports/waiting-room-phase09-scale-20261203.md) |
+| Pilot chẩn đoán tail latency 05/12 | [waiting-room-phase09-diagnostics-20261205.md](../reports/waiting-room-phase09-diagnostics-20261205.md) |
+| Nghiệm thu API local 05/12 (5 user, 10/10 auth, 4 booking) | [acceptance-local-20261205.md](../reports/acceptance-local-20261205.md) |
+| Đặc tả hình thức, Kendall-Tau & Phân tích đúng đắn | [virtual-waiting-room-formal-spec-and-analysis.md](../virtual-waiting-room-formal-spec-and-analysis.md) |
+| Tổng quan nghiên cứu học thuật & Bibliography | [related-work-and-bibliography.md](../related-work-and-bibliography.md) |
+| Fixture restore Phase 12 | `artifacts/phase12/deployment-integration.json` |
+| OpenAPI mốc review & hướng dẫn xuất lại | [openapi.json](openapi.json), [openapi-provenance.json](openapi-provenance.json), [api-guide.md](api-guide.md) |
