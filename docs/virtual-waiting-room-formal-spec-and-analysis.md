@@ -14,3 +14,18 @@ Tuy nhiên, khác với mô hình phòng chờ tổng quát đứng trước m�
 
 - **Hàng chờ ảo (Redis + Waiting Room Controller):** quyết định *thứ tự*, *tốc độ cấp lượt* (`maxGrantsPerSecond` hoặc budget thích ứng) và *số phiên mua vé hoạt động đồng thời tối đa* (`maxConcurrentAdmissions`) được phép đi qua cổng tạo Hold.
 - **Cơ sở dữ liệu nghiệp vụ (PostgreSQL ACID):** giữ vai trò *Single Source of Truth* quyết định tồn kho cuối cùng (`GeneralAdmission` và `ReservedSeating`), giá vé snapshot và bất biến `oversold = 0`. Vào được phòng chờ hoặc nhận `AdmissionToken` **không đồng nghĩa đã giữ được vé**.
+---
+
+## 2. Đặc tả Giao diện Thao tác và Cấu trúc Dữ liệu Mật mã
+
+### 2.1. Đối chiếu các thao tác giao diện (Interface Operations)
+
+Koopmans (2024, Mục 2.1) mô hình hóa phòng chờ ảo bằng 3 thao tác cơ bản (`Join`, `Check in`, `Leave`) và 2 cấu trúc dữ liệu có chữ ký mật mã (`Ticket` khi đang chờ, `Pass` khi đã vào website). TixFlow ánh xạ và mở rộng mô hình này để phù hợp với giao dịch giữ chỗ có tính nguyên tử và chống gửi lặp (*idempotency*):
+
+| Thao tác theo Koopmans (2024) | Thao tác tương ứng trong TixFlow | Route API thực tế | Mục đích & Hành vi chính |
+|---|---|---|---|
+| **Join** | **Join Queue** | `POST /api/v1/waiting-room/join` | Xác thực JWT `Customer`; kiểm tra quota chống lạm dụng & Turnstile (nếu bật); cấp `sequence` tăng đơn điệu phía server trên Redis (`INCR`). Nếu user đã có entry đang hiệu lực cho suất diễn đó, trả lại chính entry cũ (giữ nguyên vị trí FIFO). |
+| **Check in** (polling định kỳ) | **Status Poll** | `GET /api/v1/waiting-room/status?queueId=...` | Gia hạn TTL chờ (5 phút) cho entry; trả trạng thái hiện tại, `positionEstimate`, nhịp hỏi ổn định `pollAfterMs` (3.000–5.000 ms theo `queueId`, client cộng thêm jitter 0–500 ms) và phát hành `admissionToken` khi trạng thái chuyển sang `Admitted`. |
+| *(Rời hàng tự nguyện)* | **Abandon Queue** | `DELETE /api/v1/waiting-room/{queueId}` | Đánh dấu entry là `Abandoned`, gỡ khỏi hàng chờ và giải phóng ngay slot nếu entry đang giữ grant chưa dùng. |
+| **Leave** (nhận `Pass`) | **Admission Gate tại Hold** | `POST /api/v1/holds` *(header `X-Admission-Token` + `Idempotency-Key`)* | Xác minh `AdmissionToken`, ràng buộc 1-1 với một *booking intent* (`idempotencyKeyHash` + `requestHash`), chuyển trạng thái lease từ `Admitted` → `Bound` (60s) → `Active` (đúng hạn Hold trên PostgreSQL). |
+| **Request site & refresh Pass** | **Active Session Heartbeat** | `POST /api/v1/waiting-room/active/{holdId}/heartbeat` | Xác nhận quyền sở hữu và hạn cố định `expiresAtUtc` của Hold; dựng lại lease nếu thiếu trên Redis. Khác với `Pass` tự gia hạn vô hạn của Koopmans, heartbeat của TixFlow **không kéo dài deadline Hold** để tránh chiếm giữ tồn kho vô thời hạn. |
