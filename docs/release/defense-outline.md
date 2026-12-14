@@ -17,3 +17,10 @@ Deck editable được tạo trong chat ở phase 13 và xuất thành [TixFlow-
 | 11 | Demo 10 phút và các gate chốt release | Soak, AI thật, VPS/restore, clean commit+digest, máy sạch+video. Offline fallback chỉ trình bày evidence. Nguồn: demo-script, release-checklist |
 
 Nguồn chi tiết nằm trong speaker notes của từng slide; tài liệu gốc nằm trong thư mục backend của gói ZIP. Biểu đồ là native chart có thể chỉnh sửa, nhưng khi cập nhật dữ liệu phải chạy lại script tổng hợp và sửa cả báo cáo/outline cùng lúc.
+
+## Ghi chú cập nhật nội dung bảo vệ (14/12/2026)
+
+Khi dựng lại deck bảo vệ cuối kỳ từ bộ tài liệu mới, bổ sung các điểm nhấn đã kiểm chứng mà không chỉnh sửa file `.pptx` mốc review 25/10 trước khi chạy lại script tổng hợp:
+- **Virtual Waiting Room (Phases 06–09A):** Redis Lua Strict FIFO ($\tau_{\text{server}} = 0$), giữ slot xuyên suốt `Admitted → Bound → Active → Completed/Expired`, Adaptive Admission có hysteresis, fail-closed (`503`) khi Redis lỗi và khung AI dự báo tải (`BoundedAuto`, mặc định tắt). Nguồn: [virtual-waiting-room-formal-spec-and-analysis.md](../virtual-waiting-room-formal-spec-and-analysis.md).
+- **Đối chiếu học thuật (Related Work):** So sánh trực tiếp TixFlow với Cloudflare Waiting Room, AWS Virtual Waiting Room, Koopmans (2024, QPID + SWIM + TAG) và FOQS. Nguồn: [related-work-and-bibliography.md](../related-work-and-bibliography.md).
+- **Số liệu mới tháng 12/2026:** Regression **156–157/157 pass**, Soak Active 30 phút **đạt toàn bộ gate** (status p95 7,82 ms, Hold p95 23,69 ms), 6/6 run 5.000 join đạt tính đúng (`oversold = 0`) nhưng nêu trung thực 2 tail latency miss đang chẩn đoán.
