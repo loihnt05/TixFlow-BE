@@ -9,6 +9,43 @@ namespace TixFlow.Api.Tests;
 /// </summary>
 public sealed class WaitingRoomDeterministicSimulationTests
 {
+    [Theory]
+    [InlineData(100, 20, 0, 101)]
+    [InlineData(100, 20, 1, 102)]
+    [InlineData(100, 20, 5, 103)]
+    [InlineData(500, 100, 0, 201)]
+    [InlineData(500, 100, 1, 202)]
+    [InlineData(500, 100, 5, 203)]
+    [InlineData(2500, 100, 0, 301)]
+    [InlineData(2500, 100, 1, 302)]
+    [InlineData(2500, 100, 5, 303)]
+    public void DeterministicSimulation_PreservesStrictFifoAndCapacityAcrossParameterSweep(
+        int totalUsers, int maxConcurrentAdmissions, int replicaChurnCount, int runId)
+    {
+        var config = new SimulationConfig(
+            RunId: runId,
+            TotalUsers: totalUsers,
+            MaxConcurrentAdmissions: maxConcurrentAdmissions,
+            ConfiguredGrantsPerSecond: 25,
+            InventoryCapacity: 50,
+            StartingReplicas: 3,
+            ReplicaChurnCount: replicaChurnCount,
+            InjectRedisOutage: false,
+            InjectAdaptiveFaults: false,
+            AllowDropoutsAndReconnects: false);
+
+        SimulationResult result = DeterministicWaitingRoomSimulator.Run(config);
+
+        Assert.Equal(totalUsers, result.AdmittedObservations.Count);
+        Assert.Equal(0, result.CapacityViolations);
+        Assert.Equal(0, result.OversoldTickets);
+        Assert.Equal(0, result.FailOpenBypasses);
+        Assert.Equal(0, result.MonotonicPositionViolations);
+        Assert.True(result.MaxObservedActiveSlots <= maxConcurrentAdmissions);
+        Assert.Equal(0.0, result.Fairness.NormalizedTau);
+        Assert.True(result.Fairness.MeetsTarget);
+    }
+
     private sealed record SimulationConfig(
         int RunId,
         int TotalUsers,
