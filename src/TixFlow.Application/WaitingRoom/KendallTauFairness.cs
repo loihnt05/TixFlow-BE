@@ -65,6 +65,30 @@ public static class KendallTauFairness
         return new FairnessReport(n, discordantPairs, totalPairs, tau, maxBackwardDisplacement, tau <= targetTau);
     }
 
+    public static FairnessReport Compute(
+        IReadOnlyList<QueueOrderObservation> observations,
+        double targetTau = DefaultTargetTau)
+    {
+        ArgumentNullException.ThrowIfNull(observations);
+        if (observations.Count < 2)
+            return new FairnessReport(observations.Count, 0, 0, 0.0, 0, true);
+
+        string[] joinOrder = observations
+            .OrderBy(item => item.JoinedAtOrder)
+            .ThenBy(item => item.EntryId, StringComparer.Ordinal)
+            .Select(item => item.EntryId)
+            .ToArray();
+
+        string[] exitOrder = observations
+            .OrderBy(item => item.AdmittedAtOrder)
+            .ThenBy(item => item.JoinedAtOrder)
+            .ThenBy(item => item.EntryId, StringComparer.Ordinal)
+            .Select(item => item.EntryId)
+            .ToArray();
+
+        return Compute(joinOrder, exitOrder, targetTau);
+    }
+
     private static void ValidateInputs<T>(IReadOnlyList<T> joinOrder, IReadOnlyList<T> exitOrder, double targetTau)
     {
         ArgumentNullException.ThrowIfNull(joinOrder);
