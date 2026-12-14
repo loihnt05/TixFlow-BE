@@ -37,7 +37,8 @@ public sealed record WaitingRoomJoinData(
     Guid? QueueId,
     string? Status,
     long? PositionEstimate,
-    int? PollAfterMs);
+    int? PollAfterMs,
+    int? EstimatedWaitSeconds = null);
 
 public sealed record WaitingRoomStatusData(
     Guid QueueId,
@@ -47,7 +48,8 @@ public sealed record WaitingRoomStatusData(
     long ExpiresAtUnixMs,
     Guid? GrantId,
     int PollAfterMs,
-    string? AdmissionToken);
+    string? AdmissionToken,
+    int? EstimatedWaitSeconds = null);
 
 public sealed record WaitingRoomProblem(
     string? Type,
