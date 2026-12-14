@@ -72,6 +72,15 @@ internal static class WaitingRoomJoinHandler
                     "WaitingRoomTiming join SessionDbMs {SessionDbMs} PolicyDbMs {PolicyDbMs} AbuseMs {AbuseMs} RedisMs {RedisMs}",
                     sessionDbMs, policyDbMs, abuseMs, timer!.Elapsed.TotalMilliseconds);
 
+        int effectiveRate = policy.State == WaitingRoomPolicyState.Active
+            ? (policy.AdaptiveEnabled
+                ? (await budgets.CurrentAsync(request.EventSessionId, ct))?.EffectiveRate ?? policy.MaxGrantsPerSecond
+                : policy.MaxGrantsPerSecond)
+            : 0;
+        int? estimatedWaitSeconds = entry.Status == "Waiting"
+            ? WaitingRoomEstimates.EstimateWaitSeconds(entry.PositionEstimate, effectiveRate)
+            : null;
+
         return Results.Ok(new
         {
             data = new
@@ -80,7 +89,8 @@ internal static class WaitingRoomJoinHandler
                 entry.QueueId,
                 entry.Status,
                 entry.PositionEstimate,
-                pollAfterMs = PollAfterMs(entry.QueueId)
+                pollAfterMs = PollAfterMs(entry.QueueId),
+                estimatedWaitSeconds
             }
         });
     }
