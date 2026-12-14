@@ -116,3 +116,34 @@ export function parseObservationsText(rawText) {
     .filter(Boolean)
     .map((line) => JSON.parse(line));
 }
+function main(argv) {
+  const args = argv.slice(2);
+  if (args.length === 0 || args.includes("--help") || args.includes("-h")) {
+    console.error("Usage: node scripts/Measure-WaitingRoomFairness.mjs <input.json|jsonl> [--target-tau 0.005]");
+    process.exit(args.length === 0 ? 1 : 0);
+  }
+
+  let inputPath = null;
+  let targetTau = DEFAULT_TARGET_TAU;
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === "--target-tau") {
+      targetTau = Number(args[++i]);
+    } else if (!inputPath) {
+      inputPath = args[i];
+    }
+  }
+
+  if (!inputPath) {
+    throw new Error("Missing input file path.");
+  }
+
+  const raw = fs.readFileSync(path.resolve(inputPath), "utf8");
+  const observations = parseObservationsText(raw);
+  const report = computeKendallTau(observations, targetTau);
+  console.log(JSON.stringify(report, null, 2));
+  process.exit(report.meetsTarget ? 0 : 2);
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main(process.argv);
+}
