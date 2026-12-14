@@ -148,3 +148,24 @@ Hệ thống áp dụng **bốn nhóm bằng chứng tách biệt** (không gộ
 
 - **Nghiệm thu local trên stack cách ly `tixflow-acceptance` ([báo cáo 05/12](../reports/acceptance-local-20261205.md)):** Refresh fixture với anchor `2026-12-05T00:00:00Z` đạt 5/5 invariant; tạo và xác minh 5 tài khoản Keycloak (2 Customer, 2 Organizer, 1 Admin); `Test-AcceptanceAuthAccess.ps1` đạt **10/10** trường hợp 401/403; 4 kịch bản booking API (`purchase`, `cancel`, `failed`, `timeout`) + quan sát Worker trả Hold hết hạn đều PASS và khớp DB.
 - **Chuẩn bị AI Assistant & Vận hành VPS:** `Prepare-Phase10Cases.py` / `Evaluate-Phase11.py` đạt 6/6 test offline; `verify-backup.py` và bộ test deployment offline đạt 9/9 test; fixture restore DB 77.935 byte ở Phase 12 mất 1,281 giây (chưa phải RTO toàn stack VPS).
+---
+
+## Chương 6 — Hạn chế, Cổng Nghiệm thu Còn mở và Hướng Phát triển
+
+### 6.1. Đóng góp chính và các cổng nghiệm thu còn mở
+
+TixFlow đã hoàn thiện nền tảng đặt vé có kiểm soát đồng thời, cơ chế Outbox/Inbox phát hành vé QR, phân hệ Virtual Waiting Room đầy đủ (FIFO Lua, Active Session, Adaptive Admission, khung Predictive Admission), AI Booking Assistant có xác nhận và bộ công cụ vận hành VPS, kèm hệ thống bằng chứng có truy vết SHA-256 và nền tảng lý thuyết đối chiếu học thuật [1]–[12].
+
+Các cổng cần đóng trước khi công bố bản phát hành cuối cùng (chi tiết tại [remaining-work-phases-20261127.md](../remaining-work-phases-20261127.md) và [release-checklist.md](release-checklist.md)):
+1. **E2E trình duyệt & Ownership (Phases 01–05):** Chạy ma trận ownership 2 Organizer / 2 Customer, kiểm thử browser thực tế (login/refresh/logout, 404/error states, reserved seating, tranh vé cuối, check-in QR trong cửa sự kiện).
+2. **Đóng cổng độ trễ Phase 09:** Tách bạch thời gian chờ connection pool / scheduling trong pilot 05/12, tối ưu điểm nghẽn và chạy lại 3 cặp 5.000 join đạt 100% gate độ trễ cùng diễn tập failover thực tế.
+3. **Đánh giá AI provider thật (Phase 10):** Cấu hình `OPENAI_API_KEY` ngoài Git, chạy 20 case `Evaluate-Phase11.py`, chấm tay độ chính xác ngữ nghĩa, chi phí token và hội thoại nhiều lượt.
+4. **Triển khai VPS thật & Bàn giao cuối (Phases 11–12):** Deploy HTTPS lên VPS với image SHA digest, diễn tập restore toàn stack (DB + QR/DataProtection keys) đo RTO/RPO thật, kiểm tra alert tới operator, xuất lại `openapi.json`, quay video demo 8–12 phút và chốt bản nộp theo mẫu trường.
+
+### 6.2. Hướng nghiên cứu và phát triển mở rộng
+
+Kế thừa các phân tích từ Koopmans (2024) [1] và kết quả thực nghiệm của TixFlow:
+1. **Đo định lượng Kendall-Tau ($\tau$) end-to-end trong k6** để đánh giá song song công bằng, thông lượng và độ trễ đuôi.
+2. **Áp dụng Deterministic Simulation Testing [12]** cho vòng lặp Adaptive/Predictive Controller nhằm phát hiện các kịch bản biên dưới nhiễu mạng và suy giảm tài nguyên.
+3. **Kích hoạt hàng chờ động khi tải thấp** (*dynamic activation* [1][11]) giúp giảm ma sát người dùng ở chế độ lưu lượng thấp mà vẫn bảo vệ hệ thống khi có đột biến.
+4. **Ước lượng thời gian chờ (ETA) có khoảng tin cậy và hiển thị vị trí đơn điệu** (không nhảy ngược vị trí chờ [1]), kết hợp hoàn thiện đánh giá mô hình AI dự báo tải (`Phase 09A`) trên tập dữ liệu nhiều suất diễn thực tế.
