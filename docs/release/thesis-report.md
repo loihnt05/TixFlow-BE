@@ -203,5 +203,6 @@ Kế thừa các phân tích từ Koopmans (2024) [1] và kết quả thực ngh
 | Nghiệm thu API local 05/12 (5 user, 10/10 auth, 4 booking) | [acceptance-local-20261205.md](../reports/acceptance-local-20261205.md) |
 | Đặc tả hình thức, Kendall-Tau & Phân tích đúng đắn | [virtual-waiting-room-formal-spec-and-analysis.md](../virtual-waiting-room-formal-spec-and-analysis.md) |
 | Tổng quan nghiên cứu học thuật & Bibliography | [related-work-and-bibliography.md](../related-work-and-bibliography.md) |
+| Deterministic Simulation Testing & Kendall-Tau (33/33 + 5/5 pass) | [WaitingRoomDeterministicSimulationTests.cs](../../tests/TixFlow.Api.Tests/WaitingRoomDeterministicSimulationTests.cs), [Measure-WaitingRoomFairness.mjs](../../scripts/Measure-WaitingRoomFairness.mjs) |
 | Fixture restore Phase 12 | `artifacts/phase12/deployment-integration.json` |
 | OpenAPI mốc review & hướng dẫn xuất lại | [openapi.json](openapi.json), [openapi-provenance.json](openapi-provenance.json), [api-guide.md](api-guide.md) |
