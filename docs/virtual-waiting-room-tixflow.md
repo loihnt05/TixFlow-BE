@@ -28,3 +28,18 @@ Redis cấp `sequence` tăng đơn điệu bằng `INCR` phía server; entry lư
 Cùng một `subject` gọi `join` lại khi entry còn hiệu lực sẽ nhận lại đúng `queueId` và giữ nguyên vị trí FIFO. Các API replica dùng chung Redis và cùng ngân sách/capacity; Redis không phải nguồn sự thật về số vé ([ADR 002](adr/002-redis-rebuildable-data.md)).
 
 Mã tham chiếu: [RedisWaitingRoomStore](../src/TixFlow.Infrastructure/WaitingRoom/RedisWaitingRoomStore.cs), [WaitingRoomController](../src/TixFlow.Api/Modules/WaitingRoom/WaitingRoomController.cs), [PolicyLeaseReconciler](../src/TixFlow.Api/Modules/WaitingRoom/PolicyLeaseReconciler.cs).
+---
+
+## 3. Vòng đời Entry, Grant và Phiên hoạt động (Active Session — Phase 07)
+
+Migration `016_waiting_room_admission_capacity.sql` và `017_waiting_room_active_holds.sql` mở rộng giới hạn sức chứa xuyên suốt hành trình giữ vé và thanh toán:
+
+| Trạng thái | Thời hạn / Quy tắc | Mô tả chuyển tiếp |
+|---|---|---|
+| `Waiting` | TTL 5 phút (gia hạn khi gọi `status`/`join`) | Đang xếp hàng trong Sorted Set theo `sequence`. |
+| `Admitted` | TTL 2 phút | Đã được cấp `GrantId` và `AdmissionToken` (ASP.NET Data Protection), chiếm 1 slot trong `wr:active:{eventSessionId}`. |
+| `Bound` | TTL 60 giây | Đã qua Hold Gate và ràng buộc 1-1 với `(idempotencyKeyHash, requestHash)` trong lúc transaction tạo Hold đang chạy; retry cùng key/hash được phát lại, khác intent bị từ chối. |
+| `Active` | Đúng `holds.expires_at_utc` | Hold đã commit trong PostgreSQL (lưu `holds.admission_queue_id`); giữ nguyên slot qua checkout và payment. `POST /api/v1/waiting-room/active/{holdId}/heartbeat` xác nhận trạng thái/deadline cố định, **không gia hạn Hold**. |
+| `Completed` / `Expired` / `Abandoned` / `Rejected` | Giải phóng slot | Lua script đối chiếu đúng `holdId` trước khi giải phóng; `PolicyLeaseReconciler` dựng lại các lease đang active từ PostgreSQL trước khi cấp grant sau restart Redis. |
+
+Chi tiết và kết quả kiểm thử (22/22 test Active Session & 145/145 regression pass): [Phase 07](phase-7-waiting-room-active-session.md).
