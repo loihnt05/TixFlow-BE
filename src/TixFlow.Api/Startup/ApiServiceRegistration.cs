@@ -90,6 +90,7 @@ internal static class ApiServiceRegistration
             .ValidateOnStart();
 
         services.AddSingleton<WaitingRoomSaleStateCache>();
+        services.AddSingleton<WaitingRoomIdentityCache>();
         services.AddSingleton<PredictiveTrafficStore>();
         services.AddSingleton<ITrafficForecaster>(provider =>
         {
