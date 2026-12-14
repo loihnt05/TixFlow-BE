@@ -86,4 +86,20 @@ public sealed class WaitingRoomFairnessAndEstimatesTests
     {
         Assert.Equal(expected, WaitingRoomEstimates.ClampMonotonicPosition(current, previous));
     }
+
+    [Theory]
+    [InlineData(1L, 10, 1)]
+    [InlineData(10L, 10, 1)]
+    [InlineData(11L, 10, 2)]
+    [InlineData(250L, 25, 10)]
+    [InlineData(100L, 0, null)]
+    [InlineData(100L, -5, null)]
+    [InlineData(0L, 10, null)]
+    [InlineData(null, 10, null)]
+    [InlineData(5_000_000L, 1, WaitingRoomEstimates.MaxEstimatedWaitSeconds)]
+    public void EstimateWaitSeconds_ComputesBoundedEtaOrNullWhenPaused(
+        long? position, int effectiveRate, int? expectedSeconds)
+    {
+        Assert.Equal(expectedSeconds, WaitingRoomEstimates.EstimateWaitSeconds(position, effectiveRate));
+    }
 }
