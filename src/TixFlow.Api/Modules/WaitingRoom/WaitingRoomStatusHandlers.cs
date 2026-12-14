@@ -5,6 +5,7 @@ using TixFlow.Api.Authentication;
 using TixFlow.Application.WaitingRoom;
 using TixFlow.Domain.Booking;
 using TixFlow.Domain.Identity;
+using TixFlow.Domain.WaitingRoom;
 using TixFlow.Infrastructure.Persistence;
 using static TixFlow.Api.Modules.WaitingRoom.WaitingRoomHttpHelpers;
 
@@ -20,6 +21,7 @@ internal static class WaitingRoomStatusHandlers
         WaitingRoomSaleStateCache saleState,
         TixFlowDbContext db,
         IWaitingRoomAbuseStore abuse,
+        IAdmissionBudgetStore budgets,
         IOptions<WaitingRoomAbuseOptions> abuseOptions,
         IOptions<PredictiveAdmissionOptions> predictiveOptions,
         PredictiveTrafficStore trafficStore,
