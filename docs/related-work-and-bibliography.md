@@ -27,3 +27,10 @@ Cloudflare xây dựng phòng chờ ảo trên nền mạng biên phân tán **C
 - **Kích hoạt động (*dynamic activation*):** Chỉ đưa khách vào phòng chờ khi số người truy cập thực tế vượt ngưỡng cấu hình, tránh tạo ma sát khi lưu lượng thấp [11].
 - **Ưu điểm:** Khối lượng dữ liệu trao đổi giữa các nút bị chặn trên và dễ dự đoán, mang lại thông lượng gần như không giới hạn ở quy mô toàn cầu.
 - **Hạn chế:** Thứ tự ra khỏi hàng chờ thường xuyên lệch khỏi FIFO thực sự (chỉ tạo *"cảm giác công bằng"* ở mức độ phút); phụ thuộc chặt vào hạ tầng độc quyền Cloudflare và tách rời với trạng thái tồn kho chi tiết của ứng dụng phía sau.
+### 2.2. AWS Virtual Waiting Room
+
+Amazon AWS cung cấp mẫu kiến trúc mã nguồn mở **Virtual Waiting Room on AWS** [3]:
+- **Cơ chế xếp hàng:** Gán cho mỗi người dùng một mã số tự tăng (*incrementing ID*) và lưu hồ sơ vào **Amazon DynamoDB** cùng bộ đếm toàn cục đặt trên **Amazon ElastiCache for Redis**.
+- **Cơ chế xả hàng:** Khi bộ đếm toàn cục tăng lên, mọi người dùng có ID nhỏ hơn giá trị bộ đếm được phép đi vào website; vị trí ước lượng được tính bằng cách truy vấn số bản ghi chưa ra khỏi hàng có ID nhỏ hơn.
+- **Ưu điểm:** Thứ tự rõ ràng, dễ ước lượng vị trí, kiến trúc quen thuộc với hệ sinh thái dịch vụ quản trị (*managed services*).
+- **Hạn chế:** Phụ thuộc chặt (*vendor lock-in*) vào dịch vụ AWS (DynamoDB + ElastiCache), triển khai phức tạp, chi phí khó dự đoán dưới tải flash sale và khó đảm bảo hoàn toàn không có điểm lỗi đơn (*SPOF*) dù dùng dịch vụ quản trị [1].
