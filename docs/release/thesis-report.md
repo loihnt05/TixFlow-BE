@@ -103,3 +103,44 @@ Hệ thống áp dụng **bốn nhóm bằng chứng tách biệt** (không gộ
    - **Soak Active 30 phút:** 3 API replica, 1.000 arrival trải đều 1.800 giây, 5 grant/s, khóa sẵn 4 ngưỡng độ trễ và toàn bộ bất biến.
    - **Pilot chẩn đoán (05/12/2026):** Ghép correlation ID giữa k6, access log Nginx, timing middleware API và `pg_stat_statements`.
    - **Đối chiếu phương pháp với Koopmans (2024) [1]:** TixFlow kiểm chứng trực tiếp trên cụm container đa dịch vụ thực tế (PostgreSQL + Redis + RabbitMQ + Nginx), trong khi Koopmans dùng thêm *Deterministic Simulation Testing* [12] cho 27 × 1.000 lượt mô phỏng để đo trực tiếp $\tau$. Hai hướng bổ trợ cho nhau và được kết hợp trong lộ trình hoàn thiện ở Chương 6.
+---
+
+## Chương 5 — Kết quả Thực nghiệm và Thảo luận
+
+### 5.1. Độ đúng chức năng, Tối ưu Phase 9 và HTTP Phase 10 (mốc nền)
+
+- **Regression backend:** Từ **106/106 pass** tại mốc review 24/10 (`artifacts/phase13/verification/phase13-regression.trx`) tăng lên **157/157 pass** ở Phase 08 và **156/156 pass** ở Phase 09 final (0 fail, 0 skip).
+- **TestServer Phase 9:** Tại burst 1.000 request, median throughput tăng từ **35,33 lên 76,38 req/s** (2,16×) và median p95 giảm từ **27,44 xuống 12,65 giây** (2,17×), `oversold = 0` trên toàn bộ 3.200 request ([measured-results](measured-results.md)).
+
+![Hình 5 — Median p95 hold theo mức burst, TestServer, hai lần lặp mỗi mức](figures/phase9-p95.png)
+
+- **HTTP Phase 10 (mixed workload):** 18/18 run Smoke/Ramp/Spike đạt invariant; trên Ramp, browse p95 giảm 82,39 → 58,54 ms và checkout p95 giảm 814,82 → 584,83 ms, nhưng hold p95 tăng 811,21 → 1.090,09 ms và callback p95 tăng 715,50 → 1.692,33 ms do tranh chấp tài nguyên chia sẻ khi throughput tăng. Run soak cũ ngày 22/10 lỗi `Load database SQL failed` do PostgreSQL dừng đột ngột (giữ nguyên trong lịch sử, không loại bỏ).
+
+![Hình 6 — Median p95/p99 trên workload ramp, ba lần lặp; bốn endpoint được chọn để minh họa](figures/phase10-ramp-tails.png)
+
+### 5.2. Kết quả Thực nghiệm Virtual Waiting Room Đa replica (Phase 09 — 12/2026)
+
+1. **Soak Active 30 phút — ĐẠT TOÀN BỘ GATE (03/12/2026):**
+   Run `20261203t130527260z` (1.000 arrival trong 1.800 giây, 3 API replica) đạt `correctnessPassed=true` và `latencyPassed=true`: đúng 1.000 join `200`, 1.000 admission, 50 Hold/Paid/Ticket, 950 conflict hết vé, 0 lỗi kỹ thuật, `oversold = 0`, queue rỗng.
+
+| Chỉ tiêu Soak 30 phút | Kết quả p95 thực đo | Ngưỡng đã khóa | Trạng thái |
+|---|---:|---:|---|
+| Status p95 | **7,82 ms** | ≤ 500 ms | Đạt |
+| Hold p95 | **23,69 ms** | ≤ 3.000 ms | Đạt |
+| Join → decision p95 (gồm Hold) | **5,22 s** | ≤ 30 s | Đạt |
+| Paid → Ticket p95 | **1,09 s** | ≤ 15 s | Đạt |
+
+2. **Chiến dịch 3 cặp Active/Disabled — 5.000 join / 1.000 admission (02–03/12/2026):**
+   Cả 6/6 run đạt **100% tính đúng** (5.000 join `200`, 0 lỗi kỹ thuật, 0 dropped iteration, 50 Paid/Ticket, 950 conflict, `oversold = 0`, queue rỗng). Tuy nhiên, **gate độ trễ chưa đạt** do 2 Active run vượt ngưỡng:
+
+| Cặp | Chế độ | Join p95 | Status p95 | Hold p95 / p99 | Join→decision p95 | Gate độ trễ |
+|---|---|---:|---:|---:|---:|---|
+| 1 | Active | 12,59 s | 93 ms | 2,42 / 6,48 s | 107,72 s | Đạt |
+| 1 | Disabled | 10,82 s | — | 5,58 / 9,47 s | — | Đạt |
+| 2 | Disabled | 7,05 s | — | 3,66 / 4,14 s | — | Đạt |
+| 2 | Active | 13,56 s | **619 ms** | 4,25 / 6,87 s | 105,61 s | **Không đạt** (status p95 > 500 ms) |
+| 3 | Active | **38,61 s** | 25 ms | 1,36 / 2,81 s | 133,15 s | **Không đạt** (join p95 > 30 s) |
+| 3 | Disabled | 13,33 s | — | 5,63 / 9,17 s | — | Đạt |
+
+3. **Phân tích chẩn đoán tail latency (05/12/2026):**
+   Pilot chẩn đoán ([báo cáo chẩn đoán](../reports/waiting-room-phase09-diagnostics-20261205.md)) ghép correlation ID cho 5.000 join và 11.268 status cho thấy join p95 = 19,49 s nhưng status p95 vẫn **885 ms**. Đáng chú ý, `pg_stat_statements` ghi thời gian thực thi SQL trung bình dưới **0,51 ms** (user read 0,16 ms; session read 0,51 ms; policy read 0,21 ms), trong khi `await` tại tầng ứng dụng cho đồng bộ identity (8,17 s p95) và đọc session/policy (7,29 s / 6,07 s p95) chiếm phần lớn độ trễ khi PostgreSQL và 3 API replica chạm trần CPU (2 CPU / 1 CPU mỗi replica). Điều này chứng minh nút thắt nằm ở **chờ cấp phát kết nối / lập lịch tiến trình khi bão hòa CPU** chứ không phải câu truy vấn SQL chậm.
