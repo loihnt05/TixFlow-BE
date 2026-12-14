@@ -81,3 +81,10 @@ trong đó:
 | **Giữ vị trí khi reconnect** | Dựa trên `join_time` ký trong `Ticket`, chèn lại nếu node cũ sập | Mapping `subject → queueId` trên Redis trả lại đúng `QueueEntry` và `sequence` ban đầu trong thời hạn TTL |
 
 > **Ghi chú trung thực về đo kiểm:** Bộ test tích hợp của TixFlow (`WaitingRoomTests`, `WaitingRoomResilienceTests`) hiện kiểm chứng trực tiếp **thứ tự FIFO tuyệt đối theo `sequence`** (kể cả qua nhiều API replica và sau Redis restart), nhưng **chưa tích hợp công thức tự động xuất chỉ số $\tau$ từ timestamp phía client k6** trong chiến dịch tải 5.000 người dùng. Việc bổ sung tính $\tau$ tự động trên tập raw k6 theo định nghĩa trên là hạng mục hoàn thiện cụ thể được ghi nhận ở Mục 6.
+### 3.3. Yêu cầu về sức chứa và độ tin cậy
+
+Tương ứng với 3 ràng buộc hình thức của Koopmans (2024, Mục 2.2), TixFlow khóa 3 ràng buộc vận hành riêng phù hợp với giao dịch đặt vé có ràng buộc tồn kho cứng:
+
+1. **Công bằng FIFO:** Mọi grant phát hành cho các entry đang chờ hợp lệ phải tuân theo thứ tự `sequence` tăng dần ($\tau_{\text{server}} = 0$).
+2. **Kiểm soát sức chứa phiên hoạt động (`ActiveUsers <= maxConcurrentAdmissions`):** Tổng số slot ở các trạng thái `Admitted`, `Bound` và `Active` trên cùng một suất diễn không bao giờ vượt quá `maxConcurrentAdmissions` (mặc định 500), đồng thời tốc độ cấp mới không vượt quá `effectiveGrantsPerSecond` (từ policy tĩnh, bộ điều tiết thích ứng hoặc giới hạn dự báo).
+3. **An toàn khi lỗi (*Fail-Closed*) thay vì hy sinh tính đúng:** Khác với hệ thống không có SPOF thuần in-memory như QPID, TixFlow chấp nhận Redis là lớp điều phối chia sẻ và thiết kế **ranh giới lỗi đóng kín (fail-closed)** khi Redis không sẵn sàng: cổng tạo Hold trả `503 WAITING_ROOM_UNAVAILABLE` + `Retry-After` thay vì mở đường tắt đánh sập PostgreSQL, đồng thời từ chối chuyển policy sang `Active` khi Redis lỗi nhưng vẫn cho phép chuyển sang `Paused` hoặc `Closed` để xử lý sự cố.
