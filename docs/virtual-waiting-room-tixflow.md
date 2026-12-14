@@ -67,3 +67,10 @@ TixFlow dùng cơ chế polling ổn định: `WaitingRoomHttpHelpers.PollAfterM
    - **Cổng độ trễ chưa đạt:** Active cặp 2 có status p95 **619 ms** (>500 ms) và Active cặp 3 có join p95 **38,61 s** (>30 s). Pilot chẩn đoán 05/12 ghép correlation ID cho 5.000 join và 11.268 status cho thấy join p95 19,49 s nhưng status p95 vẫn **885 ms**, điểm chờ tập trung ở đồng bộ identity và đọc DB dù SQL trung bình <1 ms. Xem [báo cáo quy mô đích](reports/waiting-room-phase09-scale-20261203.md) và [báo cáo chẩn đoán 05/12](reports/waiting-room-phase09-diagnostics-20261205.md).
 3. **Soak Active 30 phút (03/12/2026):**
    - **Đạt cả tính đúng lẫn độ trễ:** 1.000 arrival trải đều 1.800 giây, 50 Hold/Paid/Ticket, 950 conflict, 0 lỗi; status p95 **7,82 ms** (≤500 ms), Hold p95 **23,69 ms** (≤3.000 ms), join→decision p95 **5,22 s** (≤30 s), Paid→Ticket p95 **1,09 s** (≤15 s).
+---
+
+## 7. Cổng còn mở trước khi bật Production
+
+1. Điều tra dứt điểm nguyên nhân chờ connection/scheduling trong pilot chẩn đoán 05/12 và chạy lại 3 cặp 5.000 join đạt 100% gate độ trễ.
+2. Diễn tập đứt mạng thực tế, Redis failover, PostgreSQL suy giảm và rollout/rollback trên môi trường VPS (Phase 11).
+3. Bổ sung tính chỉ số công bằng **Kendall-Tau ($\tau$)** end-to-end trên raw k6 và nghiệm thu browser E2E với tài khoản Keycloak thật.
