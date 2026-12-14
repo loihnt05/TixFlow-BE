@@ -28,8 +28,8 @@ Base path `/api/v1`. Dùng bearer JWT của Keycloak đúng audience/role; callb
 
 | Bước | Method / route | Quyền / Lưu ý |
 |---|---|---|
-| Tham gia phòng chờ | `POST /waiting-room/join` | Customer; gửi `eventSessionId` (+ `X-Turnstile-Token` nếu bật challenge); reconnect giữ nguyên vị trí FIFO |
-| Kiểm tra trạng thái | `GET /waiting-room/status` | Customer; query `queueId`; trả `positionEstimate`, `pollAfterMs` (3–5s) và `admissionToken` khi `Admitted` |
+| Tham gia phòng chờ | `POST /waiting-room/join` | Customer; gửi `eventSessionId` (+ `X-Turnstile-Token` nếu bật challenge); trả `positionEstimate`, `estimatedWaitSeconds` và giữ vị trí FIFO khi reconnect |
+| Kiểm tra trạng thái | `GET /waiting-room/status` | Customer; query `queueId`; trả `positionEstimate`, `estimatedWaitSeconds`, `pollAfterMs` (3–5s) và `admissionToken` khi `Admitted` |
 | Rời hàng chờ | `DELETE /waiting-room/{queueId}` | Customer sở hữu entry; đánh dấu `Abandoned` và giải phóng slot nếu đã cấp |
 | Heartbeat phiên active | `POST /waiting-room/active/{holdId}/heartbeat` | Customer sở hữu Hold; xác nhận deadline cố định `expiresAtUtc`, không gia hạn Hold |
 | Đọc chính sách WR | `GET /management/event-sessions/{sessionId}/waiting-room-policy` | Organizer sở hữu event / Admin |
