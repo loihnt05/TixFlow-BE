@@ -70,3 +70,14 @@ trong đó:
 - $n$ là số người dùng hoàn tất quy trình từ `Join` đến khi được `Admitted` (xả khỏi hàng chờ);
 - Tử số đếm tổng số **cặp nghịch thế** (*discordant pairs*), tương đương số phép hoán đổi hai phần tử kề nhau tối thiểu trong thuật toán *bubble sort* để đưa thứ tự ra về đúng thứ tự vào;
 - $\tau \in [0, 1]$, trong đó $\tau = 0$ biểu diễn **FIFO nghiêm ngặt tuyệt đối** (*strict FIFO*) và $\tau$ càng nhỏ thì mức độ công bằng càng cao. Độ đo này phạt nặng các sai lệch đẩy người đến sớm xuống xa phía sau, phù hợp với tâm lý công bằng của người mua vé.
+### 3.2. Phân tích tính công bằng của TixFlow so với mô hình Relaxed FIFO
+
+| Khía cạnh | Koopmans (2024) — QPID phân tán | TixFlow — Redis Lua FIFO tập trung điều phối |
+|---|---|---|
+| **Mục tiêu thiết kế** | Relaxed FIFO có cận trên $\tau \le 0{,}005$ | **Strict FIFO** ($\tau = 0$) trong vận hành chuẩn trên Redis |
+| **Cơ chế gán thứ tự** | Bộ ba `(join_time, ticket_id, node_id)` trên từng node độc lập | Số thứ tự `sequence` nguyên tử cấp bởi Redis `INCR` kết hợp `ZADD` trên một Sorted Set dùng chung |
+| **Cơ chế xả hàng** | `deleteMin` duyệt cây khung QPID đến root, có trễ lan truyền `update`/`findRoot` nên phát sinh đảo thứ tự nhẹ khi tải thấp hoặc thay đổi thành viên | Lua script `GrantNext` đọc phần tử có `sequence` nhỏ nhất trong Sorted Set nguyên tử trong một lệnh Redis đơn luồng |
+| **Sai lệch $\tau$ thực tế** | Thực đo mô phỏng: $\tau \in [3{,}01 \times 10^{-5},\; 8{,}43 \times 10^{-4}]$ (100–2.500 user, 0–5 node fail) | **$\tau = 0$ theo thứ tự `sequence` cấp tại Redis** khi không có lỗi mất dữ liệu Redis; sai lệch quan sát phía client chỉ có thể xuất hiện ở tầng mạng trước khi request chạm Redis (thứ tự đến mạng khác thứ tự `INCR` vài mili-giây) hoặc khi người dùng hết hạn TTL chờ/grant phải xếp hàng lại |
+| **Giữ vị trí khi reconnect** | Dựa trên `join_time` ký trong `Ticket`, chèn lại nếu node cũ sập | Mapping `subject → queueId` trên Redis trả lại đúng `QueueEntry` và `sequence` ban đầu trong thời hạn TTL |
+
+> **Ghi chú trung thực về đo kiểm:** Bộ test tích hợp của TixFlow (`WaitingRoomTests`, `WaitingRoomResilienceTests`) hiện kiểm chứng trực tiếp **thứ tự FIFO tuyệt đối theo `sequence`** (kể cả qua nhiều API replica và sau Redis restart), nhưng **chưa tích hợp công thức tự động xuất chỉ số $\tau$ từ timestamp phía client k6** trong chiến dịch tải 5.000 người dùng. Việc bổ sung tính $\tau$ tự động trên tập raw k6 theo định nghĩa trên là hạng mục hoàn thiện cụ thể được ghi nhận ở Mục 6.
