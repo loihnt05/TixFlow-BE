@@ -46,10 +46,11 @@ internal static class WaitingRoomStatusHandlers
             await trafficStore.RecordStatusAsync(entry.EventSessionId, ct);
 
         timer?.Restart();
+        WaitingRoomSaleSnapshot? saleSnapshot = null;
         if (entry.Status is "Waiting" or "Admitted")
         {
-            bool? saleClosed = await saleState.IsClosedAsync(entry.EventSessionId, db, ct);
-            if (saleClosed != false)
+            saleSnapshot = await saleState.GetSnapshotAsync(entry.EventSessionId, db, ct);
+            if (saleSnapshot.IsClosed != false)
             {
                 await store.RejectAsync(queueId, subject, ct);
                 entry = await store.GetAsync(queueId, subject, ct);
@@ -57,6 +58,15 @@ internal static class WaitingRoomStatusHandlers
         }
         double saleDbMs = timer?.Elapsed.TotalMilliseconds ?? 0;
         if (entry is null) return Problem(404, "QUEUE_ENTRY_NOT_FOUND");
+
+        int? estimatedWaitSeconds = null;
+        if (entry.Status == "Waiting" && saleSnapshot is { PolicyState: WaitingRoomPolicyState.Active })
+        {
+            int effectiveRate = saleSnapshot.AdaptiveEnabled
+                ? (await budgets.CurrentAsync(entry.EventSessionId, ct))?.EffectiveRate ?? saleSnapshot.MaxGrantsPerSecond
+                : saleSnapshot.MaxGrantsPerSecond;
+            estimatedWaitSeconds = WaitingRoomEstimates.EstimateWaitSeconds(entry.PositionEstimate, effectiveRate);
+        }
 
         string? admissionToken = entry.Status == "Admitted"
             ? tokens.Issue(entry, subject)
@@ -78,7 +88,8 @@ internal static class WaitingRoomStatusHandlers
                 entry.ExpiresAtUnixMs,
                 entry.GrantId,
                 pollAfterMs = PollAfterMs(entry.QueueId),
-                admissionToken
+                admissionToken,
+                estimatedWaitSeconds
             }
         });
     }
