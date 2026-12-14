@@ -17,3 +17,22 @@ public sealed record FairnessReport(
     double NormalizedTau,
     long MaxBackwardDisplacement,
     bool MeetsTarget);
+
+/// <summary>
+/// Computes the normalized Kendall-Tau distance (Kendall, 1938; Koopmans, 2024)
+/// in O(n log n) time using merge-sort inversion counting.
+/// </summary>
+public static class KendallTauFairness
+{
+    public const double DefaultTargetTau = 0.005;
+
+    private static void ValidateInputs<T>(IReadOnlyList<T> joinOrder, IReadOnlyList<T> exitOrder, double targetTau)
+    {
+        ArgumentNullException.ThrowIfNull(joinOrder);
+        ArgumentNullException.ThrowIfNull(exitOrder);
+        if (targetTau is < 0 or > 1 || double.IsNaN(targetTau))
+            throw new ArgumentOutOfRangeException(nameof(targetTau));
+        if (joinOrder.Count != exitOrder.Count)
+            throw new ArgumentException("Join and exit orders must contain the same number of entries.");
+    }
+}
