@@ -89,3 +89,17 @@ Khi Order chuyển sang `Paid`, sự kiện `OrderPaid` được ghi vào bảng
 Assistant trang bị 4 typed tool chỉ đọc (tìm event, xem detail, kiểm tra availability, chuẩn bị hold) và không có tool thanh toán hay đọc order tùy ý. `prepare-hold` không giữ tồn kho mà trả về `ConfirmationToken` gắn `subject`, `purpose` và hạn dùng; chỉ khi người dùng gửi `confirmed: true` thì `/confirm-hold` mới gọi Booking API (đi qua đầy đủ Hold Gate của Waiting Room nếu suất diễn đang bật phòng chờ). Nguồn: [phase 11](../phase-11-ai-assistant.md), [phase11-cases.json](../evaluation/phase11-cases.json).
 
 Ngoài ra, ngày 12/12/2026 toàn bộ hai repository `tixflow-backend` và `tixflow-frontend` đã được tái cấu trúc (tách module handler/mapper/Lua script ở backend và hook/component ở frontend) để nâng cao tính bảo trì cho giai đoạn nghiệm thu cuối.
+---
+
+## Chương 4 — Phương pháp Thực nghiệm
+
+Hệ thống áp dụng **bốn nhóm bằng chứng tách biệt** (không gộp số liệu giữa các transport hoặc workload khác nhau):
+
+1. **Kiểm thử chức năng & chịu lỗi tự động (Testcontainers):** Chạy trên PostgreSQL, Redis và RabbitMQ container cô lập, xác minh invariant giao dịch, multi-replica capacity/FIFO, Redis stop/restart và fault injection cho adaptive admission.
+2. **Đo burst cạnh tranh TestServer (Phase 8 vs Phase 9):** So sánh `baseline` và `optimized` trên 6 burst (100 / 500 / 1.000 request, mỗi mức 2 lần lặp, 50 vé/burst, pool 40, runner 2 CPU / 2 GiB).
+3. **Đo tải HTTP k6 cho luồng đặt vé lõi (Phase 10 — protocol `http-load-v3`):** 3 lần lặp/variant cho Smoke, Ramp (20 VU), Spike (100 VU) trên 1 API (2 CPU / 1 GiB) qua Nginx.
+4. **Đo tải HTTP k6 cho Virtual Waiting Room đa replica (Phase 09 — 12/2026):**
+   - **Chiến dịch quy mô đích:** 3 API replica qua Nginx (mỗi replica 1 CPU / 512 MiB; PostgreSQL 2 CPU / 1 GiB; Redis 1 CPU / 512 MiB; Nginx 1 CPU; Worker 0,5 CPU; k6 2 CPU / 2 GiB), 3 cặp độc lập Active/Disabled đảo thứ tự, 5.000 join / 1.000 admission / 50 vé.
+   - **Soak Active 30 phút:** 3 API replica, 1.000 arrival trải đều 1.800 giây, 5 grant/s, khóa sẵn 4 ngưỡng độ trễ và toàn bộ bất biến.
+   - **Pilot chẩn đoán (05/12/2026):** Ghép correlation ID giữa k6, access log Nginx, timing middleware API và `pg_stat_statements`.
+   - **Đối chiếu phương pháp với Koopmans (2024) [1]:** TixFlow kiểm chứng trực tiếp trên cụm container đa dịch vụ thực tế (PostgreSQL + Redis + RabbitMQ + Nginx), trong khi Koopmans dùng thêm *Deterministic Simulation Testing* [12] cho 27 × 1.000 lượt mô phỏng để đo trực tiếp $\tau$. Hai hướng bổ trợ cho nhau và được kết hợp trong lộ trình hoàn thiện ở Chương 6.
