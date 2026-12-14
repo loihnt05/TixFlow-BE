@@ -74,6 +74,31 @@ public sealed class WaitingRoomDeterministicSimulationTests
         Assert.Equal(first.SoldTickets, second.SoldTickets);
     }
 
+    [Fact]
+    public void DeterministicSimulation_RedisOutageFailsClosedAndReconcilesActiveLeasesOnRecovery()
+    {
+        var config = new SimulationConfig(
+            RunId: 7771,
+            TotalUsers: 400,
+            MaxConcurrentAdmissions: 25,
+            ConfiguredGrantsPerSecond: 20,
+            InventoryCapacity: 50,
+            StartingReplicas: 3,
+            ReplicaChurnCount: 2,
+            InjectRedisOutage: true,
+            InjectAdaptiveFaults: false,
+            AllowDropoutsAndReconnects: false);
+
+        SimulationResult result = DeterministicWaitingRoomSimulator.Run(config);
+
+        Assert.True(result.RejectedDuringRedisOutage > 0, "Expected fail-closed rejections during Redis outage.");
+        Assert.Equal(0, result.FailOpenBypasses);
+        Assert.True(result.ReconciledLeasesAfterRecovery > 0, "Expected active DB holds to be reconciled back into Redis.");
+        Assert.Equal(0, result.CapacityViolations);
+        Assert.Equal(0, result.OversoldTickets);
+        Assert.Equal(0.0, result.Fairness.NormalizedTau);
+    }
+
     private sealed record SimulationConfig(
         int RunId,
         int TotalUsers,
