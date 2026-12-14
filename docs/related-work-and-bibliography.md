@@ -109,3 +109,13 @@ So với các hệ thống trên, **TixFlow không cạnh tranh về thông lư�
 - **[10]** Fabienne Semeria, George Thomas, and Mathew Jacob. *"Building Waiting Room on Workers and Durable Objects"*. The Cloudflare Blog, June 16, 2021. URL: https://blog.cloudflare.com/building-waiting-room-on-workers-and-durable-objects.
 - **[11]** George Thomas. *"How Waiting Room Makes Queueing Decisions on Cloudflare's Highly Distributed Network"*. The Cloudflare Blog, Sept. 20, 2023. URL: https://blog.cloudflare.com/how-waiting-room-queues.
 - **[12]** Will Wilson. *"Testing Distributed Systems w/ Deterministic Simulation"*. Strange Loop / FoundationDB Talk, Sept. 2014. URL: https://www.youtube.com/watch?v=4fFDFbi3toc.
+### B. Tài liệu kỹ thuật và bằng chứng nội bộ của dự án TixFlow
+*(Phân tách riêng khỏi tài liệu tham khảo học thuật để đảm bảo quy chuẩn trích dẫn)*
+
+- Đặc tả hình thức & phân tích tính đúng đắn Waiting Room: [virtual-waiting-room-formal-spec-and-analysis.md](virtual-waiting-room-formal-spec-and-analysis.md)
+- Hiện trạng kỹ thuật Waiting Room: [virtual-waiting-room-tixflow.md](virtual-waiting-room-tixflow.md)
+- Báo cáo Phase 07 (Active Session) & Phase 08 (Adaptive Admission): [phase-7-waiting-room-active-session.md](phase-7-waiting-room-active-session.md), [phase-8-adaptive-admission.md](phase-8-adaptive-admission.md)
+- Báo cáo đo tải Phase 09 & Chẩn đoán: [waiting-room-phase09-scale-20261203.md](reports/waiting-room-phase09-scale-20261203.md), [waiting-room-phase09-diagnostics-20261205.md](reports/waiting-room-phase09-diagnostics-20261205.md)
+- Đặc tả AI dự báo tải (Phase 09A): [ai-predictive-admission-spec.md](ai-predictive-admission-spec.md)
+- Nghiệm thu API local 05/12/2026: [acceptance-local-20261205.md](reports/acceptance-local-20261205.md)
+- Lộ trình 12 phase còn lại: [remaining-work-phases-20261127.md](remaining-work-phases-20261127.md)
