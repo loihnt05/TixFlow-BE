@@ -74,4 +74,16 @@ public sealed class WaitingRoomFairnessAndEstimatesTests
         Assert.Throws<ArgumentException>(() => KendallTauFairness.Compute(["a", "b"], ["a", "c"]));
         Assert.Throws<ArgumentException>(() => KendallTauFairness.Compute(["a", "b"], ["a"]));
     }
+
+    [Theory]
+    [InlineData(50L, null, 50L)]
+    [InlineData(40L, 50L, 40L)]
+    [InlineData(55L, 50L, 50L)]
+    [InlineData(null, 50L, 50L)]
+    [InlineData(0L, 50L, 50L)]
+    [InlineData(null, null, null)]
+    public void ClampMonotonicPosition_NeverMovesPositionBackwards(long? current, long? previous, long? expected)
+    {
+        Assert.Equal(expected, WaitingRoomEstimates.ClampMonotonicPosition(current, previous));
+    }
 }
