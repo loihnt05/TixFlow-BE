@@ -50,3 +50,20 @@ Chi tiết và kết quả kiểm thử (22/22 test Active Session & 145/145 reg
 - **Admission thích ứng (Phase 08 — migration `018`, `019`):** Khi `adaptiveEnabled = true`, các replica ghi tín hiệu Hold vào cửa sổ 30 giây chung trên Redis (p95 bucket, tỷ lệ 429/5xx) kết hợp DB probe và `processing_metrics` của Worker/RabbitMQ. Quyết định budget chung có hysteresis (`Stopped` → budget `0` ngay; `Degraded` → giảm 50%; phục hồi cần 3 cửa sổ `Healthy` liên tiếp, tăng tối đa 10%/cửa sổ; quyết định cũ >15 giây ngừng cấp lượt). Lịch sử quyết định lưu PostgreSQL (giữ 7 ngày, dọn mỗi giờ) và truy vấn qua `GET /api/v1/management/event-sessions/{sessionId}/waiting-room-policy/decisions`. Chi tiết: [Phase 08](phase-8-adaptive-admission.md).
 - **Chống lạm dụng:** Quota Redis mặc định 60 join/phút/subject, 1.000 join/phút/IP, 120 status/phút/subject; hỗ trợ **Cloudflare Turnstile** tùy chọn (mặc định tắt) kích hoạt khi >80 subject/IP/phút, xác minh server-side và render widget trên checkout/trợ lý. Hold Gate từ chối mọi yêu cầu không có token hợp lệ và **fail-closed** (`503 WAITING_ROOM_UNAVAILABLE`) khi Redis không sẵn sàng.
 - **AI dự báo tải (Phase 09A — mặc định tắt):** Đã triển khai bộ đếm tải join/status/Hold 60 giây, đường `Shadow` log mỗi 30 giây, script huấn luyện/đánh giá ridge regression có pin SHA-256 (`Train-WaitingRoomForecast.mjs`, `Evaluate-WaitingRoomForecast.mjs`), metric `Advisory` và đường `BoundedAuto` giới hạn giảm tối đa 20% trên allowlist canary 1–10 suất diễn khi `Healthy`. Chưa có model nghiệm thu hoặc canary production. Chi tiết: [Đặc tả AI dự báo tải](ai-predictive-admission-spec.md).
+---
+
+## 5. Cập nhật trạng thái cho Client
+
+TixFlow dùng cơ chế polling ổn định: `WaitingRoomHttpHelpers.PollAfterMs(queueId)` trả khoảng 3.000–5.000 ms cố định theo `queueId`, frontend và k6 cộng thêm jitter 0–500 ms để phân tán bão request. `GET /api/v1/waiting-room/status` trả `positionEstimate` (theo `ZRANK` của Sorted Set), trạng thái và `admissionToken` khi đến lượt. Hệ thống không dùng WebSocket/SignalR/Redis Pub/Sub cho đường này.
+
+---
+
+## 6. Bằng chứng Kiểm thử & Hiệu năng (tới 12/2026)
+
+1. **Kiểm thử tích hợp & chịu lỗi (Testcontainers PostgreSQL + Redis + RabbitMQ):**
+   - Toàn bộ regression backend `Category!=Baseline`: **156–157/157 test pass** (Phase 08: 157/157; Phase 09 final: 156/156), kiểm chứng nhiều API replica dùng chung capacity/FIFO, Redis stop/restart phục hồi FIFO & active lease, đổi controller replica, fault injection broker/5xx/stale decision và fail-closed.
+2. **Chiến dịch tải 3 API replica — 5.000 join / 1.000 admission (02–03/12/2026):**
+   - 3 cặp Active/Disabled độc lập đạt **100% tính đúng** (5.000 join `200`, 0 lỗi kỹ thuật, 0 dropped iteration, 50 Hold/Paid/Ticket, 950 conflict hết vé, `oversold = 0`, queue rỗng).
+   - **Cổng độ trễ chưa đạt:** Active cặp 2 có status p95 **619 ms** (>500 ms) và Active cặp 3 có join p95 **38,61 s** (>30 s). Pilot chẩn đoán 05/12 ghép correlation ID cho 5.000 join và 11.268 status cho thấy join p95 19,49 s nhưng status p95 vẫn **885 ms**, điểm chờ tập trung ở đồng bộ identity và đọc DB dù SQL trung bình <1 ms. Xem [báo cáo quy mô đích](reports/waiting-room-phase09-scale-20261203.md) và [báo cáo chẩn đoán 05/12](reports/waiting-room-phase09-diagnostics-20261205.md).
+3. **Soak Active 30 phút (03/12/2026):**
+   - **Đạt cả tính đúng lẫn độ trễ:** 1.000 arrival trải đều 1.800 giây, 50 Hold/Paid/Ticket, 950 conflict, 0 lỗi; status p95 **7,82 ms** (≤500 ms), Hold p95 **23,69 ms** (≤3.000 ms), join→decision p95 **5,22 s** (≤30 s), Paid→Ticket p95 **1,09 s** (≤15 s).
