@@ -124,6 +124,31 @@ public sealed class WaitingRoomDeterministicSimulationTests
         Assert.True(result.Fairness.MeetsTarget);
     }
 
+    [Fact]
+    public void DeterministicSimulation_ReconnectsAndDropoutsPreserveFifoAndMonotonicDisplayPosition()
+    {
+        var config = new SimulationConfig(
+            RunId: 5515,
+            TotalUsers: 500,
+            MaxConcurrentAdmissions: 30,
+            ConfiguredGrantsPerSecond: 15,
+            InventoryCapacity: 50,
+            StartingReplicas: 3,
+            ReplicaChurnCount: 3,
+            InjectRedisOutage: false,
+            InjectAdaptiveFaults: false,
+            AllowDropoutsAndReconnects: true);
+
+        SimulationResult result = DeterministicWaitingRoomSimulator.Run(config);
+
+        Assert.True(result.ReconnectCount > 0);
+        Assert.True(result.AbandonedCount > 0);
+        Assert.Equal(0, result.MonotonicPositionViolations);
+        Assert.Equal(0, result.CapacityViolations);
+        Assert.Equal(0.0, result.Fairness.NormalizedTau);
+        Assert.True(result.Fairness.MeetsTarget);
+    }
+
     private sealed record SimulationConfig(
         int RunId,
         int TotalUsers,
