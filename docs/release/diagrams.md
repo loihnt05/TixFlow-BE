@@ -97,3 +97,33 @@ sequenceDiagram
 ```
 
 Nguồn: `AssistantModule.cs`, `AssistantTokens.cs`, `AssistantBookingApi.cs`, Booking module. Nếu giá thay đổi trả `QUOTE_CHANGED`; nếu provider không sẵn sàng, UI hướng về catalog.
+
+## Hình 5 — Virtual Waiting Room, Active Session và Adaptive Admission
+
+```mermaid
+sequenceDiagram
+  actor Customer
+  participant API as API Replica + Hold Gate
+  participant Redis as Redis Lua (Queue & Active Leases)
+  participant Ctrl as WaitingRoomController
+  participant PG as PostgreSQL
+  Customer->>API: POST /waiting-room/join (JWT + optional Turnstile)
+  API->>Redis: Lua Join (quota + INCR sequence + ZADD)
+  Redis-->>API: queueId + positionEstimate + pollAfterMs
+  API-->>Customer: Waiting (3-5s poll + jitter)
+  loop Mỗi cửa sổ cấp lượt
+    Ctrl->>PG: Đọc policy, active holds & Worker metrics
+    Ctrl->>Redis: Reconcile active leases + Adaptive budget + Lua GrantNext
+    Note over Ctrl,Redis: Kiểm tra ZCARD(wr:active) < maxConcurrentAdmissions
+  end
+  Customer->>API: GET /waiting-room/status?queueId=...
+  API->>Redis: Đọc trạng thái & gia hạn TTL
+  API-->>Customer: Admitted + DataProtection AdmissionToken (TTL 2m)
+  Customer->>API: POST /holds (X-Admission-Token + Idempotency-Key)
+  API->>Redis: BindIntent (Admitted -> Bound 60s, fail-closed nếu Redis lỗi)
+  API->>PG: ACID Hold transaction (lưu admission_queue_id)
+  API->>Redis: Activate (Bound -> Active tới đúng holds.expires_at_utc)
+  Note over Customer,Redis: Hoàn tất thanh toán / hủy / hết hạn -> Release khớp holdId
+```
+
+Nguồn: [virtual-waiting-room-formal-spec-and-analysis.md](../virtual-waiting-room-formal-spec-and-analysis.md), [Phase 07](../phase-7-waiting-room-active-session.md), [Phase 08](../phase-8-adaptive-admission.md).
