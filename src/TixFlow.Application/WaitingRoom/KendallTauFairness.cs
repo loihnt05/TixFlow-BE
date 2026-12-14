@@ -26,6 +26,45 @@ public static class KendallTauFairness
 {
     public const double DefaultTargetTau = 0.005;
 
+    public static FairnessReport Compute<T>(
+        IReadOnlyList<T> joinOrder,
+        IReadOnlyList<T> exitOrder,
+        double targetTau = DefaultTargetTau) where T : notnull
+    {
+        ValidateInputs(joinOrder, exitOrder, targetTau);
+
+        int n = joinOrder.Count;
+        if (n < 2)
+            return new FairnessReport(n, 0, 0, 0.0, 0, true);
+
+        var rankByItem = new Dictionary<T, int>(n);
+        for (int i = 0; i < n; i++)
+        {
+            if (!rankByItem.TryAdd(joinOrder[i], i))
+                throw new ArgumentException($"Duplicate item in join order at index {i}.", nameof(joinOrder));
+        }
+
+        int[] exitRanks = new int[n];
+        var seen = new HashSet<int>(n);
+        long maxBackwardDisplacement = 0;
+        for (int i = 0; i < n; i++)
+        {
+            if (!rankByItem.TryGetValue(exitOrder[i], out int joinRank))
+                throw new ArgumentException($"Exit item at index {i} was not present in join order.", nameof(exitOrder));
+            if (!seen.Add(joinRank))
+                throw new ArgumentException($"Duplicate item in exit order at index {i}.", nameof(exitOrder));
+            exitRanks[i] = joinRank;
+            long displacement = i - joinRank;
+            if (displacement > maxBackwardDisplacement)
+                maxBackwardDisplacement = displacement;
+        }
+
+        long discordantPairs = CountInversions(exitRanks);
+        long totalPairs = (long)n * (n - 1) / 2;
+        double tau = totalPairs == 0 ? 0.0 : (double)discordantPairs / totalPairs;
+        return new FairnessReport(n, discordantPairs, totalPairs, tau, maxBackwardDisplacement, tau <= targetTau);
+    }
+
     private static void ValidateInputs<T>(IReadOnlyList<T> joinOrder, IReadOnlyList<T> exitOrder, double targetTau)
     {
         ArgumentNullException.ThrowIfNull(joinOrder);
