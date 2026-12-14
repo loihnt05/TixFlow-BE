@@ -19,3 +19,12 @@ Mỗi `eventSessionId` có một `WaitingRoomPolicy` lưu trong PostgreSQL với
 Hold Gate áp dụng tại `POST /api/v1/holds` (qua header `X-Admission-Token`) và đường xác nhận tạo Hold của AI Assistant (`/api/v1/assistant/confirm-hold`). Xem catalog công khai không bị chặn bởi phòng chờ.
 
 Mã tham chiếu: [WaitingRoomPolicy](../src/TixFlow.Domain/WaitingRoom/WaitingRoomPolicy.cs), [WaitingRoomModule](../src/TixFlow.Api/Modules/WaitingRoom/WaitingRoomModule.cs), [WaitingRoomManagementModule](../src/TixFlow.Api/Modules/WaitingRoom/WaitingRoomManagementModule.cs), [BookingModule](../src/TixFlow.Api/Modules/Booking/BookingModule.cs).
+---
+
+## 2. FIFO, Tính công bằng và Trạng thái dùng chung
+
+Redis cấp `sequence` tăng đơn điệu bằng `INCR` phía server; entry lưu trong Sorted Set theo `sequence`. Lua script `GrantNext` lấy phần tử đầu còn hiệu lực và chuyển sang `Admitted`, đảm bảo **Strict FIFO ở tầng server ($\tau_{\text{server}} = 0$)** — đối chiếu chi tiết với mô hình Relaxed FIFO ($\tau \le 0{,}005$) của Koopmans (2024) tại [Đặc tả hình thức & Tính đúng đắn](virtual-waiting-room-formal-spec-and-analysis.md).
+
+Cùng một `subject` gọi `join` lại khi entry còn hiệu lực sẽ nhận lại đúng `queueId` và giữ nguyên vị trí FIFO. Các API replica dùng chung Redis và cùng ngân sách/capacity; Redis không phải nguồn sự thật về số vé ([ADR 002](adr/002-redis-rebuildable-data.md)).
+
+Mã tham chiếu: [RedisWaitingRoomStore](../src/TixFlow.Infrastructure/WaitingRoom/RedisWaitingRoomStore.cs), [WaitingRoomController](../src/TixFlow.Api/Modules/WaitingRoom/WaitingRoomController.cs), [PolicyLeaseReconciler](../src/TixFlow.Api/Modules/WaitingRoom/PolicyLeaseReconciler.cs).
