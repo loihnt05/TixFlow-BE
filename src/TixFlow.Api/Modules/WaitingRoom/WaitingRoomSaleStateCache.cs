@@ -6,6 +6,12 @@ using TixFlow.Infrastructure.Persistence;
 
 namespace TixFlow.Api.Modules.WaitingRoom;
 
+public sealed record WaitingRoomSaleSnapshot(
+    bool? IsClosed,
+    WaitingRoomPolicyState? PolicyState,
+    int MaxGrantsPerSecond,
+    bool AdaptiveEnabled);
+
 // A short, bounded cache collapses simultaneous status polls for the same sale.
 // A stale open result can be returned for at most 100 ms; Booking still checks sale state.
 public sealed class WaitingRoomSaleStateCache : IDisposable
