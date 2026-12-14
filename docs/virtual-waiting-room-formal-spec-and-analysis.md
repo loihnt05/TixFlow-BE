@@ -54,3 +54,19 @@ Các cấu trúc dữ liệu thực tế trong mã nguồn TixFlow (`IWaitingRoo
 4. **`WaitingRoomPolicy`** *(lưu bền vững trong PostgreSQL, bảng `waiting_room_policies`)*:
    - `State`: `Disabled` | `Active` | `Paused` | `Closed` (mặc định `Disabled`).
    - `MaxGrantsPerSecond` (`1..1000`), `MaxConcurrentAdmissions` (`1..100000`, mặc định `500`), `AdaptiveEnabled` (mặc định `false`), `Version` (tăng đơn điệu phục vụ optimistic concurrency và audit log).
+---
+
+## 3. Đặc tả Tính Công bằng (Fairness) và Độ tin cậy
+
+### 3.1. Độ đo công bằng: Khoảng cách Kendall-Tau chuẩn hóa ($\tau$)
+
+Theo Kendall (1938) và đặc tả chính thức của Koopmans (2024, Mục 2.2), tính công bằng của một phòng chờ ảo đo mức độ trùng khớp giữa **thứ tự người dùng gia nhập hàng chờ** ($L_{\text{in}}$) và **thứ tự người dùng được cấp quyền rời hàng chờ** ($L_{\text{out}}$). Độ lệch so với thứ tự FIFO lý tưởng được lượng hóa bằng **khoảng cách Kendall-Tau chuẩn hóa** (*normalized Kendall-Tau / bubble-sort distance*):
+
+$$
+\tau(L_{\text{in}}, L_{\text{out}}) = \frac{\left|\left\{(i, j) \;\middle|\; i < j,\; \big(\pi_{\text{in}}(i) - \pi_{\text{in}}(j)\big)\big(\pi_{\text{out}}(i) - \pi_{\text{out}}(j)\big) < 0\right\}\right|}{\binom{n}{2}}
+$$
+
+trong đó:
+- $n$ là số người dùng hoàn tất quy trình từ `Join` đến khi được `Admitted` (xả khỏi hàng chờ);
+- Tử số đếm tổng số **cặp nghịch thế** (*discordant pairs*), tương đương số phép hoán đổi hai phần tử kề nhau tối thiểu trong thuật toán *bubble sort* để đưa thứ tự ra về đúng thứ tự vào;
+- $\tau \in [0, 1]$, trong đó $\tau = 0$ biểu diễn **FIFO nghiêm ngặt tuyệt đối** (*strict FIFO*) và $\tau$ càng nhỏ thì mức độ công bằng càng cao. Độ đo này phạt nặng các sai lệch đẩy người đến sớm xuống xa phía sau, phù hợp với tâm lý công bằng của người mua vé.
