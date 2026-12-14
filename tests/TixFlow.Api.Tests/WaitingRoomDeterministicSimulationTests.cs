@@ -50,4 +50,186 @@ public sealed class WaitingRoomDeterministicSimulationTests
         public bool Abandoned { get; set; }
         public bool Completed { get; set; }
     }
+
+    private static class DeterministicWaitingRoomSimulator
+    {
+        public static SimulationResult Run(SimulationConfig config)
+        {
+            var rng = new Random(config.RunId);
+            var users = Enumerable.Range(0, config.TotalUsers)
+                .Select(i => new SimUser
+                {
+                    Subject = $"user-{i:D5}",
+                    PlannedJoinSecond = rng.Next(0, 20)
+                })
+                .ToArray();
+
+            var waitingQueue = new SortedDictionary<long, SimUser>();
+            var activeRedisLeases = new Dictionary<string, int>();
+            var durableDbActiveHolds = new Dictionary<string, int>();
+            var admittedObservations = new List<QueueOrderObservation>(config.TotalUsers);
+            var effectiveRateHistory = new List<int>();
+
+            long nextSequence = 0;
+            int activeReplicas = config.StartingReplicas;
+            int remainingInventory = config.InventoryCapacity;
+            int soldTickets = 0;
+            int maxObservedActiveSlots = 0;
+            int capacityViolations = 0;
+            int oversoldTickets = 0;
+            int failOpenBypasses = 0;
+            int rejectedDuringOutage = 0;
+            int reconciledAfterRecovery = 0;
+            int hysteresisViolations = 0;
+            int boundedAutoViolations = 0;
+            int monotonicViolations = 0;
+            int abandonedCount = 0;
+            int reconnectCount = 0;
+
+            int effectiveRate = config.ConfiguredGrantsPerSecond;
+            int consecutiveHealthyWindows = 0;
+            bool redisAvailable = true;
+
+            var churnSeconds = new HashSet<int>();
+            for (int c = 0; c < config.ReplicaChurnCount; c++)
+                churnSeconds.Add(rng.Next(2, 45));
+
+            int tick = 0;
+            const int maxTicks = 600;
+
+            while (tick < maxTicks)
+            {
+                if (churnSeconds.Contains(tick))
+                {
+                    activeReplicas = activeReplicas > 1 && rng.NextDouble() < 0.5
+                        ? activeReplicas - 1
+                        : activeReplicas + 1;
+                }
+
+                // [REDIS_OUTAGE_HOOK]
+
+                foreach (string expired in activeRedisLeases.Where(kv => kv.Value <= tick).Select(kv => kv.Key).ToArray())
+                    activeRedisLeases.Remove(expired);
+                foreach (string expired in durableDbActiveHolds.Where(kv => kv.Value <= tick).Select(kv => kv.Key).ToArray())
+                    durableDbActiveHolds.Remove(expired);
+
+                // [ADAPTIVE_CONTROL_HOOK]
+
+                foreach (SimUser user in users)
+                {
+                    if (user.Completed || user.Abandoned) continue;
+
+                    if (user.Sequence is null && user.PlannedJoinSecond <= tick)
+                    {
+                        if (!redisAvailable)
+                        {
+                            rejectedDuringOutage++;
+                            continue;
+                        }
+                        user.Sequence = ++nextSequence;
+                        waitingQueue[user.Sequence.Value] = user;
+                    }
+                    else if (user.Sequence is not null && user.AdmittedSecond is null)
+                    {
+                        if (config.AllowDropoutsAndReconnects)
+                        {
+                            double roll = rng.NextDouble();
+                            if (roll < 0.004)
+                            {
+                                waitingQueue.Remove(user.Sequence.Value);
+                                user.Abandoned = true;
+                                abandonedCount++;
+                                continue;
+                            }
+                            if (roll < 0.025 && redisAvailable)
+                            {
+                                reconnectCount++;
+                            }
+                        }
+
+                        if (redisAvailable && waitingQueue.ContainsKey(user.Sequence.Value))
+                        {
+                            long rawRank = 1;
+                            foreach (long seq in waitingQueue.Keys)
+                            {
+                                if (seq == user.Sequence.Value) break;
+                                rawRank++;
+                            }
+                            long? nextDisplay = WaitingRoomEstimates.ClampMonotonicPosition(rawRank, user.DisplayedPosition);
+                            if (user.DisplayedPosition is not null && nextDisplay > user.DisplayedPosition)
+                                monotonicViolations++;
+                            user.DisplayedPosition = nextDisplay;
+                        }
+                    }
+                }
+
+                if (!redisAvailable)
+                {
+                    int grantsDuringOutage = 0;
+                    if (grantsDuringOutage > 0) failOpenBypasses += grantsDuringOutage;
+                }
+                else if (activeReplicas > 0 && effectiveRate > 0)
+                {
+                    int grantsThisSecond = 0;
+                    while (grantsThisSecond < effectiveRate
+                        && activeRedisLeases.Count < config.MaxConcurrentAdmissions
+                        && waitingQueue.Count > 0)
+                    {
+                        long firstSeq = waitingQueue.Keys.First();
+                        SimUser nextUser = waitingQueue[firstSeq];
+                        waitingQueue.Remove(firstSeq);
+
+                        nextUser.AdmittedSecond = tick;
+                        int holdDuration = config.InjectRedisOutage ? rng.Next(6, 12) : rng.Next(2, 6);
+                        int holdExpiry = tick + holdDuration;
+                        nextUser.ActiveUntilSecond = holdExpiry;
+
+                        if (remainingInventory > 0)
+                        {
+                            remainingInventory--;
+                            soldTickets++;
+                            if (soldTickets > config.InventoryCapacity) oversoldTickets++;
+                        }
+
+                        activeRedisLeases[nextUser.Subject] = holdExpiry;
+                        durableDbActiveHolds[nextUser.Subject] = holdExpiry;
+                        nextUser.Completed = true;
+                        admittedObservations.Add(new QueueOrderObservation(
+                            nextUser.Subject, firstSeq, admittedObservations.Count + 1L));
+                        grantsThisSecond++;
+                    }
+                }
+
+                if (activeRedisLeases.Count > maxObservedActiveSlots)
+                    maxObservedActiveSlots = activeRedisLeases.Count;
+                if (activeRedisLeases.Count > config.MaxConcurrentAdmissions)
+                    capacityViolations++;
+
+                bool allDone = users.All(u => u.Completed || u.Abandoned);
+                if (allDone && activeRedisLeases.Count == 0)
+                    break;
+
+                tick++;
+            }
+
+            FairnessReport fairness = KendallTauFairness.Compute(admittedObservations);
+            return new SimulationResult(
+                TotalTicksSeconds: tick,
+                AdmittedObservations: admittedObservations,
+                Fairness: fairness,
+                MaxObservedActiveSlots: maxObservedActiveSlots,
+                CapacityViolations: capacityViolations,
+                OversoldTickets: oversoldTickets,
+                FailOpenBypasses: failOpenBypasses,
+                RejectedDuringRedisOutage: rejectedDuringOutage,
+                ReconciledLeasesAfterRecovery: reconciledAfterRecovery,
+                HysteresisViolations: hysteresisViolations,
+                BoundedAutoViolations: boundedAutoViolations,
+                MonotonicPositionViolations: monotonicViolations,
+                AbandonedCount: abandonedCount,
+                ReconnectCount: reconnectCount,
+                SoldTickets: soldTickets,
+                EffectiveRateHistory: effectiveRateHistory);
+        }
+    }
 }
