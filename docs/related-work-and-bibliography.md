@@ -92,3 +92,15 @@ So với các hệ thống trên, **TixFlow không cạnh tranh về thông lư�
 2. **Kiểm thử mô phỏng xác định (*Deterministic Simulation Testing* — [12]):** Xây dựng harness mô phỏng xác định cho bộ điều khiển Adaptive/Predictive để kiểm tra hàng nghìn tổ hợp lỗi trễ mạng, biến động tải và suy giảm DB có khả năng tái lập chính xác theo seed.
 3. **Kích hoạt hàng chờ động khi tải thấp (Koopmans Mục 9.2; Thomas 2023 [11]):** Hỗ trợ cơ chế *fast-path slots* để không ép người dùng vào phòng chờ khi lưu lượng dưới ngưỡng an toàn, tự động chuyển sang chế độ xếp hàng khi phát hiện đột biến.
 4. **Ước lượng thời gian chờ (*ETA*) và vị trí đơn điệu (Koopmans Mục 9.1 & Phụ lục A.1.1):** Kế thừa nguyên tắc `previous_position_estimate` (không để vị trí hiển thị nhảy ngược lên gây tâm lý tiêu cực cho người chờ) và kết hợp tốc độ xả thực tế để cung cấp ETA đáng tin cậy.
+---
+
+## 6. Danh mục Tài liệu Tham khảo Học thuật (Bibliography)
+
+### A. Tài liệu học thuật và công trình liên quan
+
+- **[1]** Josja Koopmans. *"Distributed Virtual Waiting Room"*. Bachelor's Thesis in Computing Science, Radboud University, July 28, 2024. Supervisors: prof. dr. ir. A.P. de Vries, dr. J.C. Rot; Assessor: dr. J.S.L. Junges. Implementation: https://github.com/zegevlier/waitingroom.
+- **[2]** Dan Alistarh, Justin Kopinsky, Jerry Li, and Nir Shavit. *"The SprayList: A Scalable Relaxed Priority Queue"*. In: *ACM SIGPLAN Notices*, Vol. 50, No. 8 (Dec. 2015), pp. 11–20. ISSN: 0362-1340, 1558-1160. DOI: `10.1145/2858788.2688523`. URL: https://dl.acm.org/doi/10.1145/2858788.2688523.
+- **[3]** Amazon AWS. *Virtual Waiting Room on AWS*. AWS Solutions Implementation. URL: https://aws.amazon.com/solutions/implementations/virtual-waiting-room-on-aws/ (Repository: https://github.com/aws-solutions/virtual-waiting-room-on-aws).
+- **[4]** Ratan Bajpai, Krishna Kishore Dhara, and Venkatesh Krishnaswamy. *"QPID: A Distributed Priority Queue with Item Locality"*. In: *IEEE International Symposium on Parallel and Distributed Processing with Applications (ISPA 2008)*, Sydney, NSW, Australia, Dec. 10–12, 2008, IEEE Computer Society, pp. 215–223. DOI: `10.1109/ISPA.2008.90`. URL: https://doi.org/10.1109/ISPA.2008.90.
+- **[5]** Abhinandan Das, Indranil Gupta, and Ashish Motivala. *"SWIM: Scalable Weakly-consistent Infection-style Process Group Membership Protocol"*. In: *Proceedings of the 2002 International Conference on Dependable Systems and Networks (DSN 2002)*, Bethesda, MD, USA, June 23–26, 2002, IEEE Computer Society, pp. 303–312. DOI: `10.1109/DSN.2002.1028914`. URL: https://doi.org/10.1109/DSN.2002.1028914.
+- **[6]** M. G. Kendall. *"A New Measure of Rank Correlation"*. In: *Biometrika*, Vol. 30, No. 1/2 (1938), pp. 81–93. ISSN: 0006-3444. DOI: `10.2307/2332226`. URL: http://www.jstor.org/stable/2332226.
