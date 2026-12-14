@@ -34,3 +34,15 @@ test("fully reversed order yields normalized tau = 1", () => {
   assert.equal(result.maxBackwardDisplacement, 3);
   assert.equal(result.meetsTarget, false);
 });
+test("single adjacent swap on 500 entries stays well below Koopmans 0.005 target", () => {
+  const rows = Array.from({ length: 500 }, (_, i) => ({
+    entryId: `u-${i}`,
+    joinedAtOrder: i,
+    admittedAtOrder: i === 10 ? 11 : i === 11 ? 10 : i,
+  }));
+  const result = computeKendallTau(rows, DEFAULT_TARGET_TAU);
+  assert.equal(result.discordantPairs, 1);
+  assert.equal(result.totalPairs, 124750);
+  assert.ok(result.normalizedTau < 0.00001);
+  assert.equal(result.meetsTarget, true);
+});
