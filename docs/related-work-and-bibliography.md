@@ -34,3 +34,22 @@ Amazon AWS cung cấp mẫu kiến trúc mã nguồn mở **Virtual Waiting Room
 - **Cơ chế xả hàng:** Khi bộ đếm toàn cục tăng lên, mọi người dùng có ID nhỏ hơn giá trị bộ đếm được phép đi vào website; vị trí ước lượng được tính bằng cách truy vấn số bản ghi chưa ra khỏi hàng có ID nhỏ hơn.
 - **Ưu điểm:** Thứ tự rõ ràng, dễ ước lượng vị trí, kiến trúc quen thuộc với hệ sinh thái dịch vụ quản trị (*managed services*).
 - **Hạn chế:** Phụ thuộc chặt (*vendor lock-in*) vào dịch vụ AWS (DynamoDB + ElastiCache), triển khai phức tạp, chi phí khó dự đoán dưới tải flash sale và khó đảm bảo hoàn toàn không có điểm lỗi đơn (*SPOF*) dù dùng dịch vụ quản trị [1].
+### 2.3. Koopmans (2024) — Distributed Virtual Waiting Room trên QPID + SWIM + TAG
+
+Luận văn của Josja Koopmans (Radboud University, 2024) [1] thiết kế và cài đặt bằng Rust một phòng chờ ảo phân tán mã nguồn mở **ưu tiên tính công bằng (FIFO) và không có điểm lỗi đơn (No-SPOF)**:
+- **Lõi hàng đợi ưu tiên phân tán — QPID** (Bajpai, Dhara, & Krishnaswamy, 2008 [4]): Mỗi nút duy trì hàng đợi ưu tiên cục bộ (*item locality* — phần tử không di chuyển giữa các nút) và liên kết các nút qua một **cây khung có gốc (*rooted spanning tree*)** với bảng trọng số (*weight table*) cập nhật lười (*lazy updating*). Trọng số mỗi người dùng là bộ ba `(join_time, ticket_id, node_id)`.
+- **Mở rộng QPID cho môi trường thực:**
+  - Loại bỏ thông điệp trả về không cần thiết của `deleteMin` để giảm lưu lượng mạng.
+  - Gắn bộ đếm theo cặp nút để vận hành trên kênh mạng **không đảm bảo FIFO** (*non-FIFO channel workaround*).
+  - **Phát hiện lỗi bằng SWIM rút gọn** (Das, Gupta, & Motivala, 2002 [5]) sử dụng lựa chọn mục tiêu thăm dò kiểu *Round-Robin* (bỏ cơ chế *suspicion* và *infection dissemination* để phát hiện nhanh hơn trong điều kiện không có phân mảnh mạng).
+  - **Thay đổi thành viên động (*dynamic membership changes*):** Thêm/xóa nút và nối lại các thành phần liên thông của cây khung theo số phiên bản (*spanning tree iteration number*); khi xảy ra xung đột đồng thời, tái tạo cây khung xác định theo thứ tự ID nút.
+  - **Tổng hợp số lượng và xả hàng bằng TAG** (Madden et al., 2002 [8]): Nút gốc QPID kích hoạt định kỳ phép cộng dồn dạng cây để thu tổng số người đang ở trên site và trong hàng, từ đó tính số lượng cần `deleteMin`.
+- **Kết quả thực nghiệm của Koopmans (2024):**
+  - *Deterministic Simulation Testing* (lấy cảm hứng từ FoundationDB — Wilson, 2014 [12]): trên 27 tổ hợp (100/500/2.500 người dùng; 0/1/5 nút thêm/xóa; lặp 1.000 lần), khoảng cách Kendall-Tau chuẩn hóa [6] đạt $\tau \in [3{,}01\times 10^{-5},\; 8{,}43\times 10^{-4}]$, thấp hơn nhiều ngưỡng mục tiêu $\tau \le 0{,}005$.
+  - *Live Environment Testing* (5.000 người dùng, tối đa 500 đồng thời, 1 máy chủ 2 vCPU / 8 GB RAM): thông lượng trung bình đạt **36,3 users/s** (3 nút), **33,4 users/s** (8 nút) và **23,4 users/s** (16 nút).
+- **Hạn chế được chính tác giả chỉ ra (Chương 9 [1]):**
+  - Giả định không có phân mảnh mạng (*no network partitions*) và đồng hồ đồng bộ tuyệt đối giữa các nút.
+  - Mọi nút đều phải biết toàn bộ danh sách thành viên; tăng số nút làm tăng số bước nhảy (*hops*) của `deleteMin` nên giảm thông lượng.
+  - Ước lượng vị trí sơ khai (`vị trí cục bộ × số nút`) sai lệch lớn khi gần đầu hàng; chưa có ước lượng thời gian chờ (*ETA*).
+  - Luôn đưa mọi người dùng vào hàng chờ kể cả khi tải thấp (*chưa có dynamic activation*).
+  - Tách biệt với nghiệp vụ tồn kho/giữ chỗ và chưa có điều tiết thích ứng theo sức khỏe DB/API phía sau.
