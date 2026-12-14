@@ -112,3 +112,10 @@ Ngày 05/12/2026, stack Docker project `tixflow-acceptance` đã khởi động 
 - [x] `verify-backup.py` kiểm tra SHA-256 hai DB dump và archive key, chặn traversal/symlink/key sai trước khi restore; backup chỉ đánh dấu complete sau verifier. Restore drill ghi rõ key archive đã kiểm tra nhưng chưa phục hồi key volume. [Báo cáo phạm vi](phase-11-operations-preparation.md).
 - [x] Offline deployment tests 9/9 đạt; hai Bash script sửa đổi qua syntax check Linux.
 - [ ] Chưa có VPS/DNS/SSH; HTTPS, browser E2E, backup off-host, restore toàn stack, RTO/RPO, rollback và alert tới operator chưa được đo. Phase 09/10 vẫn còn gate riêng.
+
+## Phase 12 — Bổ sung học thuật và đồng bộ hồ sơ (14/12/2026)
+
+- [x] Hoàn thiện [đặc tả hình thức, độ đo công bằng Kendall-Tau và phân tích tính đúng đắn Waiting Room](virtual-waiting-room-formal-spec-and-analysis.md) đối chiếu từ Koopmans (2024).
+- [x] Hoàn thiện [tổng quan nghiên cứu học thuật, bảng so sánh đa chiều và 12 tài liệu tham khảo chuẩn](related-work-and-bibliography.md).
+- [x] Đồng bộ [thesis-report.md](release/thesis-report.md), [diagrams.md](release/diagrams.md), [api-guide.md](release/api-guide.md) và [virtual-waiting-room-tixflow.md](virtual-waiting-room-tixflow.md) với kết quả tháng 12/2026; giữ nguyên toàn bộ cổng nghiệm thu còn mở.
+- [ ] Xuất lại `openapi.json` cuối cùng, quay video demo 8–12 phút, định dạng Word theo mẫu trường và chốt số liệu sau khi đóng Phase 09–11.
