@@ -1,16 +1,17 @@
 # Sơ đồ hiện trạng
 
-Các sơ đồ rút gọn phục vụ thuyết trình, không thay schema đầy đủ. Tên bảng đối chiếu `database/init/001_initial_schema.sql` và migrations 002–011. Hạ tầng production là cấu hình đã chuẩn bị, chưa phải sơ đồ một VPS đã nghiệm thu.
+Cập nhật: **14/12/2026**. Các sơ đồ rút gọn phục vụ báo cáo và thuyết trình, không thay schema đầy đủ. Tên bảng đối chiếu `database/init/001_initial_schema.sql` và migrations `002`–`019`. Hạ tầng production là cấu hình đã chuẩn bị, chưa phải sơ đồ một VPS đã nghiệm thu.
 
 ## Hình 1 — Thành phần và ranh giới dữ liệu
 
 ```mermaid
 flowchart LR
-  Browser[Browser Next.js] --> Nginx[Nginx HTTPS]
+  Browser[Browser Next.js] --> Nginx[Nginx HTTPS / LB]
   Browser --> KC[Keycloak OIDC]
   Nginx --> FE[Next.js standalone]
-  Nginx --> API[ASP.NET Core API]
-  API --> DB[(PostgreSQL nghiệp vụ)]
+  Nginx --> API[ASP.NET Core API replicas]
+  API --> Redis[(Redis 7.4 Waiting Room & Quota)]
+  API --> DB[(PostgreSQL 16 nghiệp vụ)]
   KC --> KDB[(PostgreSQL Keycloak)]
   API --> AI[OpenAI provider tùy chọn]
   Worker[Worker] --> DB
@@ -19,7 +20,7 @@ flowchart LR
   Grafana[Grafana] --> Prom
 ```
 
-Nguồn: `docker-compose.production.yml`, `src/TixFlow.Api/Program.cs`, Worker. Redis nằm trong stack nhưng không quyết định inventory; cache catalog metadata hiện tại thuộc process, generation invalidation qua PostgreSQL. Keycloak có hostname riêng qua Nginx; các mũi tên browser/auth là luồng logic, không có nghĩa public cổng container.
+Nguồn: `docker-compose.production.yml`, `src/TixFlow.Api/Program.cs`, Worker. PostgreSQL là nguồn sự thật quyết định tồn kho (`oversold = 0`); Redis đóng vai trò lớp điều phối Waiting Room (hàng chờ FIFO, lease phiên active, cửa sổ tín hiệu thích ứng, quota chống lạm dụng) có thể dựng lại lease đang hoạt động từ PostgreSQL ([ADR 002](../adr/002-redis-rebuildable-data.md)). Keycloak có hostname riêng qua Nginx; các mũi tên browser/auth là luồng logic, không có nghĩa public cổng container.
 
 ## Hình 2 — ERD nghiệp vụ rút gọn
 
