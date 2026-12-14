@@ -29,6 +29,8 @@ erDiagram
   users ||--o{ holds : owns
   users ||--o{ orders : owns
   events ||--o{ event_sessions : schedules
+  event_sessions ||--o| waiting_room_policies : configures
+  event_sessions ||--o{ waiting_room_admission_decisions : logs
   event_sessions ||--o{ ticket_types : offers
   ticket_types ||--|| ticket_inventories : counts
   holds ||--o{ hold_items : contains
@@ -41,7 +43,7 @@ erDiagram
   holds ||--o{ seat_allocations : reserves
 ```
 
-Outbox, inbox, idempotency, audit và projection không vẽ để giữ hình dễ đọc. Một ghế có nhiều allocation lịch sử nhưng chỉ một allocation Held/Sold theo unique index. Cardinality minh họa không biểu diễn hết constraint về trạng thái, TTL hoặc ownership.
+Outbox, inbox, idempotency, audit và projection không vẽ để giữ hình dễ đọc. Một ghế có nhiều allocation lịch sử nhưng chỉ một allocation Held/Sold theo unique index. Bảng `holds` lưu thêm `admission_queue_id` (migration `017`) để đối soát và dựng lại active lease của Waiting Room sau khi Redis khởi động lại.
 
 ## Hình 3 — Payment và phát hành vé
 
