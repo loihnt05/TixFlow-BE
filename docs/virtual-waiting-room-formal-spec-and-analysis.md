@@ -100,3 +100,16 @@ Tương ứng với 3 ràng buộc hình thức của Koopmans (2024, Mục 2.2)
 | **Mô hình lỗi nút (Failure Model)** | *Crash-stop* hoàn toàn (không lỗi một phần), sự cố hiếm gặp. | API replica và Worker là stateless, có thể dừng/khởi động lại bất kỳ lúc nào (được kiểm chứng trong `WaitingRoomResilienceTests`). Với lỗi một phần (chậm DB, Worker ngừng gửi metric, broker RabbitMQ lỗi), bộ điều tiết thích ứng Phase 08 phát hiện qua ngưỡng `Degraded`/`Stopped` và hạ budget về `0`. |
 | **Đồng bộ đồng hồ (Clock Assumptions)** | Đồng hồ mọi node đồng bộ chặt và tăng đơn điệu. | **Không tin đồng hồ trình duyệt client.** Mọi deadline nghiệp vụ (`holds.expires_at_utc`, `orders`, `payments`) lấy theo đồng hồ PostgreSQL trong transaction; TTL hàng chờ và cửa sổ ngân sách lấy theo đồng hồ server/Redis. Để tránh lệch đồng hồ nhỏ giữa các API replica, việc quyết định budget và kiểm tra hết hạn lease thực hiện tập trung trong Redis Lua script. |
 | **Bền vững trạng thái (Persistence)** | Toàn bộ dữ liệu giữ trong RAM node; mất entry thì client re-join bằng `Ticket` đã ký. | Trạng thái hàng chờ trong Redis là **trạng thái điều phối có thể dựng lại** ([ADR 002](adr/002-redis-rebuildable-data.md)); riêng liên kết phiên mua vé đang hoạt động (`holds.admission_queue_id`) được lưu bền trong PostgreSQL (migration `017`) để `PolicyLeaseReconciler` dựng lại toàn bộ lease active sau khi Redis restart trước khi cấp lượt mới. |
+---
+
+## 5. Phân tích Tính đúng đắn (Correctness Analysis)
+
+Tương tự Chương 5 của Koopmans (2024) — nơi tác giả chứng minh tính bất biến của cây khung, duy nhất một nút gốc và tính đúng đắn của phép cộng dồn eviction — mục này trình bày lập luận tính đúng đắn cho **5 bất biến cốt lõi** của Virtual Waiting Room trong TixFlow.
+
+### 5.1. Bất biến 1 — Thứ tự FIFO và Duy nhất mỗi chủ thể (*Single Active Entry per Subject*)
+
+**Phát biểu:** Tại mọi thời điểm, với mỗi cặp `(eventSessionId, subject)`, tồn tại tối đa một `QueueEntry` ở trạng thái hoạt động (`Waiting` hoặc `Admitted`), và mọi quyết định chuyển từ `Waiting` sang `Admitted` đều chọn phần tử có `sequence` nhỏ nhất trong các phần tử còn hiệu lực.
+
+**Lập luận đúng đắn:**
+1. *Duy nhất khi Join:* Thao tác `JoinAsync` thực thi nguyên tử bằng Lua script trên Redis. Script kiểm tra khóa ánh xạ `subject → queueId` của suất diễn trước khi cấp `INCR sequence`. Nếu đã tồn tại `queueId` ở trạng thái `Waiting` hoặc `Admitted` chưa hết hạn, script chỉ gia hạn TTL và trả lại bản ghi cũ mà không tạo `sequence` mới. Vì Redis thực thi Lua đơn luồng nguyên tử (*single-threaded atomic execution*), hai request `Join` đồng thời từ cùng một `subject` tới hai API replica khác nhau được tuần tự hóa hoàn toàn, không thể sinh hai entry.
+2. *Bảo toàn thứ tự FIFO khi Grant:* Hàng chờ lưu trong Sorted Set với score bằng `sequence`. Lua script `GrantNext` lấy phần tử đầu tập (score nhỏ nhất), bỏ qua/dọn sạch các phần tử đã hết hạn hoặc bị hủy, rồi chuyển phần tử hợp lệ đầu tiên sang `Admitted`. Do mọi API replica gọi cùng một Lua script trên cùng Sorted Set, thứ tự `Admitted` luôn tăng nghiêm ngặt theo `sequence`.
