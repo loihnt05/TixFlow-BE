@@ -43,3 +43,10 @@ Migration `016_waiting_room_admission_capacity.sql` và `017_waiting_room_active
 | `Completed` / `Expired` / `Abandoned` / `Rejected` | Giải phóng slot | Lua script đối chiếu đúng `holdId` trước khi giải phóng; `PolicyLeaseReconciler` dựng lại các lease đang active từ PostgreSQL trước khi cấp grant sau restart Redis. |
 
 Chi tiết và kết quả kiểm thử (22/22 test Active Session & 145/145 regression pass): [Phase 07](phase-7-waiting-room-active-session.md).
+---
+
+## 4. Điều tiết thích ứng, Chống lạm dụng (Phase 08) và Dự báo AI (Phase 09A)
+
+- **Admission thích ứng (Phase 08 — migration `018`, `019`):** Khi `adaptiveEnabled = true`, các replica ghi tín hiệu Hold vào cửa sổ 30 giây chung trên Redis (p95 bucket, tỷ lệ 429/5xx) kết hợp DB probe và `processing_metrics` của Worker/RabbitMQ. Quyết định budget chung có hysteresis (`Stopped` → budget `0` ngay; `Degraded` → giảm 50%; phục hồi cần 3 cửa sổ `Healthy` liên tiếp, tăng tối đa 10%/cửa sổ; quyết định cũ >15 giây ngừng cấp lượt). Lịch sử quyết định lưu PostgreSQL (giữ 7 ngày, dọn mỗi giờ) và truy vấn qua `GET /api/v1/management/event-sessions/{sessionId}/waiting-room-policy/decisions`. Chi tiết: [Phase 08](phase-8-adaptive-admission.md).
+- **Chống lạm dụng:** Quota Redis mặc định 60 join/phút/subject, 1.000 join/phút/IP, 120 status/phút/subject; hỗ trợ **Cloudflare Turnstile** tùy chọn (mặc định tắt) kích hoạt khi >80 subject/IP/phút, xác minh server-side và render widget trên checkout/trợ lý. Hold Gate từ chối mọi yêu cầu không có token hợp lệ và **fail-closed** (`503 WAITING_ROOM_UNAVAILABLE`) khi Redis không sẵn sàng.
+- **AI dự báo tải (Phase 09A — mặc định tắt):** Đã triển khai bộ đếm tải join/status/Hold 60 giây, đường `Shadow` log mỗi 30 giây, script huấn luyện/đánh giá ridge regression có pin SHA-256 (`Train-WaitingRoomForecast.mjs`, `Evaluate-WaitingRoomForecast.mjs`), metric `Advisory` và đường `BoundedAuto` giới hạn giảm tối đa 20% trên allowlist canary 1–10 suất diễn khi `Healthy`. Chưa có model nghiệm thu hoặc canary production. Chi tiết: [Đặc tả AI dự báo tải](ai-predictive-admission-spec.md).
