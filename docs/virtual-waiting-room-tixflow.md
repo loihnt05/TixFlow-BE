@@ -74,3 +74,10 @@ TixFlow dùng cơ chế polling ổn định: `WaitingRoomHttpHelpers.PollAfterM
 1. Điều tra dứt điểm nguyên nhân chờ connection/scheduling trong pilot chẩn đoán 05/12 và chạy lại 3 cặp 5.000 join đạt 100% gate độ trễ.
 2. Diễn tập đứt mạng thực tế, Redis failover, PostgreSQL suy giảm và rollout/rollback trên môi trường VPS (Phase 11).
 3. Bổ sung tính chỉ số công bằng **Kendall-Tau ($\tau$)** end-to-end trên raw k6 và nghiệm thu browser E2E với tài khoản Keycloak thật.
+---
+
+## 8. Cải tiến bổ sung theo luận văn Koopmans (2024) — 14/12/2026
+
+- **Độ đo Kendall-Tau ($\tau$):** Thư viện `KendallTauFairness` ($O(n\log n)$) và CLI `scripts/Measure-WaitingRoomFairness.mjs` (5/5 test pass) sẵn sàng đánh giá trực tiếp độ lệch FIFO trên raw k6 theo ngưỡng $\tau \le 0{,}005$.
+- **ETA & Vị trí chờ đơn điệu:** API `join`/`status` bổ sung trường tùy chọn `estimatedWaitSeconds` tính theo tốc độ cấp lượt hiệu dụng (không phát sinh thêm query DB nhờ `WaitingRoomSaleStateCache`); giao diện frontend giữ vị trí hiển thị đơn điệu qua `previous_position_estimate`.
+- **Deterministic Simulation Testing:** Bộ mô phỏng xác định `WaitingRoomDeterministicSimulationTests` + `WaitingRoomFairnessAndEstimatesTests` đạt **33/33 pass** (quét lưới 100/500/2.500 user × 0/1/5 replica churn, Redis outage fail-closed + reconcile lease, hysteresis và `BoundedAuto`).
