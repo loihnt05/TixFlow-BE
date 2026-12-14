@@ -35,3 +35,22 @@ Base path `/api/v1`. Dùng bearer JWT của Keycloak đúng audience/role; callb
 | Đọc chính sách WR | `GET /management/event-sessions/{sessionId}/waiting-room-policy` | Organizer sở hữu event / Admin |
 | Cập nhật chính sách WR | `PUT /management/event-sessions/{sessionId}/waiting-room-policy` | Organizer / Admin; `state`, `maxGrantsPerSecond`, `maxConcurrentAdmissions`, `adaptiveEnabled`, `version`, audit log |
 | Lịch sử quyết định thích ứng | `GET /management/event-sessions/{sessionId}/waiting-room-policy/decisions` | Organizer / Admin; query `limit` (dữ liệu lưu 7 ngày, không chứa PII/token) |
+## 3. Quản trị mở rộng và Development Login
+
+| Bước | Method / route | Quyền / Lưu ý |
+|---|---|---|
+| Quản trị người dùng / đơn / tham dự / thống kê | `GET /management/users`, `/management/orders`, `/management/attendees`, `/management/analytics` | Admin / Organizer theo phạm vi sở hữu sự kiện |
+| Dev Login (chỉ Development) | `POST /auth/login` | Chỉ bật ở môi trường `Development` cho Swagger/testing cục bộ; xem [development-login.md](../development-login.md) |
+
+## 4. Quy ước Retry và Xuất lại OpenAPI
+
+Schema body, header bắt buộc, responses và route quản trị chi tiết lấy từ OpenAPI. Với retry, giữ nguyên `Idempotency-Key` và payload; không đổi key chỉ vì client timeout. Với thao tác mới, dùng key mới. `409` có thể là xung đột nghiệp vụ; đọc `code` (hết vé, ghế không còn, quote thay đổi…), không coi mọi `409` là lỗi server. `429` và `503 WAITING_ROOM_UNAVAILABLE` phải tôn trọng `Retry-After`. Không dùng quote UI/cache để quyết định số vé còn.
+
+Để xuất lại OpenAPI sau khi chốt source:
+
+```powershell
+dotnet build src/TixFlow.Api -c Release --no-restore
+python scripts/Export-Phase13OpenApi.py
+```
+
+Script chỉ khởi động assembly trên loopback tạm, tắt provider AI, trỏ DB/Redis vào cổng không có dịch vụ và đọc Swagger. Không gửi request nghiệp vụ; tiến trình được dừng khi xong. OpenAPI không thay thế kiểm thử tính đúng hoặc quyền truy cập.
