@@ -54,4 +54,24 @@ public sealed class WaitingRoomFairnessAndEstimatesTests
         Assert.Equal(1, report.MaxBackwardDisplacement);
         Assert.True(report.MeetsTarget);
     }
+
+    [Fact]
+    public void KendallTau_HandlesZeroAndSingleEntrySafely()
+    {
+        FairnessReport empty = KendallTauFairness.Compute(Array.Empty<string>(), Array.Empty<string>());
+        FairnessReport single = KendallTauFairness.Compute(["only"], ["only"]);
+
+        Assert.Equal(0.0, empty.NormalizedTau);
+        Assert.True(empty.MeetsTarget);
+        Assert.Equal(0.0, single.NormalizedTau);
+        Assert.True(single.MeetsTarget);
+    }
+
+    [Fact]
+    public void KendallTau_RejectsDuplicatesAndMismatchedSets()
+    {
+        Assert.Throws<ArgumentException>(() => KendallTauFairness.Compute(["a", "a"], ["a", "a"]));
+        Assert.Throws<ArgumentException>(() => KendallTauFairness.Compute(["a", "b"], ["a", "c"]));
+        Assert.Throws<ArgumentException>(() => KendallTauFairness.Compute(["a", "b"], ["a"]));
+    }
 }
