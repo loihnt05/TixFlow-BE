@@ -20,28 +20,52 @@ public sealed class WaitingRoomSaleStateCache : IDisposable
     private readonly SemaphoreSlim[] gates = Enumerable.Range(0, 64)
         .Select(_ => new SemaphoreSlim(1, 1)).ToArray();
 
-    public async Task<bool?> IsClosedAsync(Guid sessionId, TixFlowDbContext db, CancellationToken ct)
+    public async Task<bool?> IsClosedAsync(Guid sessionId, TixFlowDbContext db, CancellationToken ct) =>
+        (await GetSnapshotAsync(sessionId, db, ct)).IsClosed;
+
+    public async Task<WaitingRoomSaleSnapshot> GetSnapshotAsync(
+        Guid sessionId, TixFlowDbContext db, CancellationToken ct)
     {
-        if (cache.TryGetValue(sessionId, out SaleState? cached)) return cached!.IsClosed;
+        if (cache.TryGetValue(sessionId, out WaitingRoomSaleSnapshot? cached)) return cached!;
         SemaphoreSlim gate = gates[sessionId.GetHashCode() & 63];
         await gate.WaitAsync(ct);
         try
         {
-            if (cache.TryGetValue(sessionId, out cached)) return cached!.IsClosed;
-            bool? closed = await db.EventSessions.AsNoTracking()
+            if (cache.TryGetValue(sessionId, out cached)) return cached!;
+            var row = await db.EventSessions.AsNoTracking()
                 .Where(session => session.Id == sessionId)
-                .Select(session => (bool?)(session.Status == SessionStatus.SoldOut
-                    || session.Status == SessionStatus.Cancelled || session.Status == SessionStatus.Completed
-                    || session.Event.Status != EventStatus.Published
-                    || db.WaitingRoomPolicies.Any(policy => policy.EventSessionId == sessionId
-                        && (policy.State == WaitingRoomPolicyState.Closed
-                            || policy.State == WaitingRoomPolicyState.Disabled))))
+                .Select(session => new
+                {
+                    SessionClosed = session.Status == SessionStatus.SoldOut
+                        || session.Status == SessionStatus.Cancelled
+                        || session.Status == SessionStatus.Completed
+                        || session.Event.Status != EventStatus.Published,
+                    Policy = db.WaitingRoomPolicies
+                        .Where(policy => policy.EventSessionId == sessionId)
+                        .Select(policy => new
+                        {
+                            policy.State,
+                            policy.MaxGrantsPerSecond,
+                            policy.AdaptiveEnabled
+                        })
+                        .FirstOrDefault()
+                })
                 .SingleOrDefaultAsync(ct);
-            cache.Set(sessionId, new SaleState(closed), new MemoryCacheEntryOptions
+
+            WaitingRoomSaleSnapshot snapshot = row is null
+                ? new WaitingRoomSaleSnapshot(null, null, 0, false)
+                : new WaitingRoomSaleSnapshot(
+                    row.SessionClosed
+                        || row.Policy is { State: WaitingRoomPolicyState.Closed or WaitingRoomPolicyState.Disabled },
+                    row.Policy?.State,
+                    row.Policy?.MaxGrantsPerSecond ?? 0,
+                    row.Policy?.AdaptiveEnabled ?? false);
+
+            cache.Set(sessionId, snapshot, new MemoryCacheEntryOptions
             {
                 AbsoluteExpirationRelativeToNow = TimeSpan.FromMilliseconds(100), Size = 1
             });
-            return closed;
+            return snapshot;
         }
         finally { gate.Release(); }
     }
@@ -51,6 +75,4 @@ public sealed class WaitingRoomSaleStateCache : IDisposable
         cache.Dispose();
         foreach (SemaphoreSlim gate in gates) gate.Dispose();
     }
-
-    private sealed record SaleState(bool? IsClosed);
 }
