@@ -83,3 +83,12 @@ So với các hệ thống trên, **TixFlow không cạnh tranh về thông lư�
 1. Kết hợp **hàng chờ FIFO nghiêm ngặt bằng Redis Lua** với **vòng đời phiên mua vé gắn chặt Hold/Checkout/Payment trên PostgreSQL** (`Admitted → Bound → Active → Completed/Expired`) để đảm bảo cả *fairness* lẫn *zero overselling*;
 2. Tích hợp **điều tiết thích ứng có trễ (*hysteresis*) theo sức khỏe thực tế của DB/API/Worker** và đặt nền móng cho **dự báo tải có biên an toàn (`BoundedAuto`)** — điều mà cả Cloudflare (thuần ngưỡng lưu lượng) lẫn Koopmans (tham số tĩnh) chưa gắn trực tiếp vào tín hiệu giao dịch DB/Outbox;
 3. Có thể đóng gói và triển khai trọn bộ trên hạ tầng VPS độc lập không phụ thuộc nhà cung cấp đám mây độc quyền.
+---
+
+## 5. Bài học Thiết kế & Hướng Phát triển Tiếp thu từ Koopmans (2024)
+
+Đối chiếu với Chương 6 và Chương 9 của Koopmans (2024) [1], bốn hướng hoàn thiện học thuật và kỹ thuật có giá trị cao nhất cho TixFlow gồm:
+1. **Lượng hóa công bằng bằng Kendall-Tau ($\tau$) trên tải thực tế:** Bổ sung bộ tính $\tau$ vào script hậu xử lý k6 để báo cáo song hành giữa độ trễ, thông lượng và độ lệch công bằng end-to-end.
+2. **Kiểm thử mô phỏng xác định (*Deterministic Simulation Testing* — [12]):** Xây dựng harness mô phỏng xác định cho bộ điều khiển Adaptive/Predictive để kiểm tra hàng nghìn tổ hợp lỗi trễ mạng, biến động tải và suy giảm DB có khả năng tái lập chính xác theo seed.
+3. **Kích hoạt hàng chờ động khi tải thấp (Koopmans Mục 9.2; Thomas 2023 [11]):** Hỗ trợ cơ chế *fast-path slots* để không ép người dùng vào phòng chờ khi lưu lượng dưới ngưỡng an toàn, tự động chuyển sang chế độ xếp hàng khi phát hiện đột biến.
+4. **Ước lượng thời gian chờ (*ETA*) và vị trí đơn điệu (Koopmans Mục 9.1 & Phụ lục A.1.1):** Kế thừa nguyên tắc `previous_position_estimate` (không để vị trí hiển thị nhảy ngược lên gây tâm lý tiêu cực cho người chờ) và kết hợp tốc độ xả thực tế để cung cấp ETA đáng tin cậy.
