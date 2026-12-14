@@ -46,3 +46,20 @@ test("single adjacent swap on 500 entries stays well below Koopmans 0.005 target
   assert.ok(result.normalizedTau < 0.00001);
   assert.equal(result.meetsTarget, true);
 });
+test("parseObservationsText handles both JSON array and JSONL formats", () => {
+  const jsonl = '{"entryId":"1","joinedAtOrder":1,"admittedAtOrder":1}\n{"entryId":"2","joinedAtOrder":2,"admittedAtOrder":2}\n';
+  assert.equal(parseObservationsText(jsonl).length, 2);
+  const jsonArr = '[{"entryId":"1","joinedAtOrder":1,"admittedAtOrder":1}]';
+  assert.equal(parseObservationsText(jsonArr).length, 1);
+});
+
+test("duplicate entryId throws clear error", () => {
+  assert.throws(
+    () =>
+      computeKendallTau([
+        { entryId: "dup", joinedAtOrder: 1, admittedAtOrder: 1 },
+        { entryId: "dup", joinedAtOrder: 2, admittedAtOrder: 2 },
+      ]),
+    /Duplicate entryId/,
+  );
+});
