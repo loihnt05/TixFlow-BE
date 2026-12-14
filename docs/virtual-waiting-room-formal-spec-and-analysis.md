@@ -29,3 +29,16 @@ Koopmans (2024, Mục 2.1) mô hình hóa phòng chờ ảo bằng 3 thao tác c
 | *(Rời hàng tự nguyện)* | **Abandon Queue** | `DELETE /api/v1/waiting-room/{queueId}` | Đánh dấu entry là `Abandoned`, gỡ khỏi hàng chờ và giải phóng ngay slot nếu entry đang giữ grant chưa dùng. |
 | **Leave** (nhận `Pass`) | **Admission Gate tại Hold** | `POST /api/v1/holds` *(header `X-Admission-Token` + `Idempotency-Key`)* | Xác minh `AdmissionToken`, ràng buộc 1-1 với một *booking intent* (`idempotencyKeyHash` + `requestHash`), chuyển trạng thái lease từ `Admitted` → `Bound` (60s) → `Active` (đúng hạn Hold trên PostgreSQL). |
 | **Request site & refresh Pass** | **Active Session Heartbeat** | `POST /api/v1/waiting-room/active/{holdId}/heartbeat` | Xác nhận quyền sở hữu và hạn cố định `expiresAtUtc` của Hold; dựng lại lease nếu thiếu trên Redis. Khác với `Pass` tự gia hạn vô hạn của Koopmans, heartbeat của TixFlow **không kéo dài deadline Hold** để tránh chiếm giữ tồn kho vô thời hạn. |
+### 2.2. Cấu trúc dữ liệu & Đối chiếu với `Ticket` / `Pass`
+
+Các cấu trúc dữ liệu thực tế trong mã nguồn TixFlow (`IWaitingRoomStore.cs`, `AdmissionTokens.cs`, `WaitingRoomPolicy.cs`) được chuẩn hóa như sau:
+
+1. **`QueueEntrySnapshot`** *(tương đương mở rộng của `Ticket` trong Koopmans, Phụ lục A.1.1)*:
+   - `QueueId (Guid)`: định danh duy nhất của lượt xếp hàng.
+   - `EventSessionId (Guid)`: phạm vi suất diễn (mỗi suất diễn có hàng đợi và policy độc lập).
+   - `Status (string)`: trạng thái vòng đời (`Waiting`, `Admitted`, `Bound`, `Active`, `Consumed`, `Completed`, `Expired`, `Abandoned`, `Rejected`).
+   - `Sequence (long)`: số thứ tự FIFO nguyên tử cấp bởi Redis `INCR` (thay cho đồng hồ cục bộ của node như trong QPID).
+   - `JoinedAtUnixMs (long)`: mốc thời gian gia nhập theo đồng hồ server.
+   - `ExpiresAtUnixMs (long)`: hạn hiệu lực hiện hành (5 phút TTL chờ hoặc 2 phút TTL grant).
+   - `PositionEstimate (long?)`: vị trí ước lượng trong hàng đợi (`ZRANK` trên Sorted Set Redis — chính xác hơn phép nhân `local_pos * N` ở Koopmans Mục 9.1).
+   - `GrantId (Guid?)`: định danh lượt cấp quyền khi chuyển sang `Admitted`.
