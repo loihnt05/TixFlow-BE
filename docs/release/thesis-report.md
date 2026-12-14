@@ -43,3 +43,14 @@ Phân tích chi tiết và danh mục tài liệu tham khảo đầy đủ nằm
 Phạm vi hiện tại bao gồm: catalog/quản trị sự kiện (Organizer/Admin), xác thực tập trung Keycloak OIDC + PKCE, tồn kho GA & Reserved Seating, giữ chỗ có kiểm soát đồng thời, checkout & thanh toán mô phỏng, tiến trình nền Outbox/Inbox + RabbitMQ + phát hành vé QR/check-in, **Virtual Waiting Room (Phases 06–09A)**, **AI Booking Assistant** có xác nhận, và bộ đóng gói/vận hành VPS (Docker Compose, Nginx TLS, Prometheus/Grafana, backup/restore verifier). Thanh toán và thông báo vẫn là mô phỏng; các cổng nghiệm thu thực tế còn mở được liệt kê rõ tại Chương 5–6.
 
 Nguồn yêu cầu ban đầu: [use case](../phase-1-actors-and-use-cases.md), [business rules](../phase-1-business-rules.md).
+---
+
+## Chương 2 — Phân tích, Đặc tả Hình thức và Thiết kế Hệ thống
+
+### 2.1. Kiến trúc tổng thể (Modular Monolith + Worker + Waiting Room)
+
+Hệ thống được tổ chức theo kiến trúc **Modular Monolith** (ASP.NET Core .NET 8) tách biệt tiến trình nền (**Worker**), giao diện **Next.js 16 / React 19**, cổng **Nginx**, định danh **Keycloak OIDC**, cơ sở dữ liệu **PostgreSQL 16**, lớp điều phối **Redis 7.4** và hàng đợi thông điệp **RabbitMQ** (xem [kiến trúc](../architecture.md) và [Hình 1–5](diagrams.md)).
+
+- **PostgreSQL 16 (*Single Source of Truth*):** Lưu toàn bộ thực thể nghiệp vụ (`users`, `organizers`, `venues`, `events`, `event_sessions`, `ticket_types`, `ticket_inventories`, `seats`, `seat_allocations`, `holds`, `orders`, `payments`, `tickets`, `idempotency_records`, `outbox_messages`, `inbox_messages`, `audit_logs`, `waiting_room_policies`, `waiting_room_admission_decisions`). Mọi quyết định về tồn kho, giá snapshot và trạng thái đơn hàng diễn ra trong transaction ACID của PostgreSQL.
+- **Redis 7.4 (*Rebuildable Coordination Store* — [ADR 002](../adr/002-redis-rebuildable-data.md)):** Lưu hàng chờ FIFO theo suất diễn, lease phiên hoạt động `wr:active:{eventSessionId}`, cửa sổ tín hiệu Hold 30 giây, quyết định budget thích ứng, quota chống lạm dụng và bộ đếm dự báo tải. Redis **không quyết định bán vé** và trạng thái phiên active có thể dựng lại từ cột `holds.admission_queue_id` trong PostgreSQL.
+- **Keycloak OIDC + PKCE:** Cấp JWT với audience `tixflow-api` và vai trò `Customer`, `Organizer`, `Admin`. API kiểm tra chữ ký, role, trạng thái người dùng và ownership trên từng đối tượng; frontend giữ token trong memory.
