@@ -12,3 +12,34 @@ TixFlow triển khai hệ thống đặt vé sự kiện trực tuyến đa su�
 Kiến trúc TixFlow kết hợp bốn lớp phối hợp chặt chẽ: (1) **Phòng chờ ảo & Điều phối lượt (*Virtual Waiting Room & Admission Control*)** trên Redis 7.4 bằng Lua script nguyên tử đảm bảo thứ tự Strict FIFO ($\tau_{\text{server}} = 0$), giới hạn sức chứa phiên đang hoạt động xuyên suốt `Admitted → Bound → Active → Completed/Expired`, bộ điều tiết thích ứng có hysteresis (Phase 08) và khung dự báo tải có biên an toàn (`BoundedAuto`, Phase 09A); (2) **Lõi giao dịch đặt vé trên PostgreSQL 16** (*Single Source of Truth*) dùng khóa thứ tự định danh chống deadlock, conditional update, partial unique index và Idempotency Ledger; (3) **Worker bất đồng bộ với Transactional Outbox / Consumer Inbox** qua RabbitMQ để phát hành vé QR bảo mật và hoàn tồn đúng một lần; và (4) **AI Booking Assistant** dùng 4 typed tool chỉ đọc kèm cổng xác nhận (*Confirmation Token*) gắn với người dùng.
 
 Về kiểm chứng, bộ regression backend đạt **106/106** ở mốc review Phase 13 (24/10/2026) và mở rộng lên **156–157/157 test pass** ở tháng 12/2026 (bao gồm kiểm thử đa replica, Redis restart và fault injection cho Waiting Room). Thực nghiệm TestServer Phase 9 giảm median p95 ở burst 1.000 request từ **27,44 giây xuống 12,65 giây** (nhanh gấp 2,17×, `oversold = 0`). Thực nghiệm HTTP k6 Phase 09 với 3 API replica cho thấy **Soak Active 30 phút đạt toàn bộ cổng** (status p95 7,82 ms, Hold p95 23,69 ms, `oversold = 0`), và 6/6 run quy mô đích 5.000 join / 1.000 admission đạt 100% tính đúng nhưng còn **2 run vượt cổng độ trễ** (status p95 619 ms > 500 ms; join p95 38,61 s > 30 s) đang được chẩn đoán tiếp. Các bằng chứng local và hạn chế còn mở được trình bày minh bạch cùng truy vết SHA-256.
+---
+
+## Chương 1 — Bài toán, Phạm vi và Tổng quan Nghiên cứu
+
+### 1.1. Đặt vấn đề và mục tiêu
+
+Trong các đợt mở bán vé sự kiện có nhu cầu cao, hàng nghìn người dùng đồng thời gửi yêu cầu chọn ghế hoặc mua những vé cuối cùng trong vài giây đầu tiên. Năm nhóm rủi ro kỹ thuật xuất hiện đồng thời:
+1. **Bán vượt tồn kho (*overselling*) và đặt trùng ghế (*double-booking*)** do race condition khi đọc/ghi đồng thời;
+2. **Bão truy cập (*thundering herd*) và nghẽn khóa cơ sở dữ liệu** làm tăng vọt độ trễ đuôi (`p95`/`p99`) và cạn connection pool;
+3. **Deadlock** khi nhiều giao dịch giữ đồng thời nhiều hạng vé/ghế theo thứ tự khác nhau;
+4. **Gửi lặp yêu cầu (*retry storm*) và tranh chấp biên thời gian** giữa callback thanh toán với Worker thu hồi Hold hết hạn;
+5. **Quét trùng vé QR tại cổng soát vé** và rủi ro lạm dụng/vượt cổng API.
+
+Các mục tiêu được cụ thể hóa thành các bất biến cứng (*invariants*): `0 <= held + sold <= total` (`oversold = 0`); mỗi ghế chỉ có tối đa một allocation đang hoạt động; retry cùng `Idempotency-Key` không nhân đôi hold/order/settlement; cancel/expiry không hoàn tồn hai lần; phát hành vé trùng thông điệp không sinh thêm vé; phân quyền và ownership được thực thi tại API; và khi bật Virtual Waiting Room, `ActiveUsers <= maxConcurrentAdmissions` cùng thứ tự cấp lượt FIFO được bảo toàn.
+
+### 1.2. Tổng quan nghiên cứu học thuật và công trình liên quan (*Related Work*)
+
+Phân tích chi tiết và danh mục tài liệu tham khảo đầy đủ nằm tại [Tổng quan nghiên cứu & Tài liệu tham khảo](../related-work-and-bibliography.md). Tài liệu học thuật công khai về phòng chờ ảo phân tán hiện còn ít [1]; phần lớn triển khai thực tế thuộc các nền tảng thương mại đóng mã nguồn hoặc gắn chặt hạ tầng đám mây:
+
+- **Cloudflare Waiting Room [10][11]:** Xếp người dùng vào các bucket 1 phút trên Workers và Durable Objects, xả theo bucket và chọn ngẫu nhiên trong bucket xả một phần. Cách tiếp cận này tối ưu thông lượng toàn cầu và hỗ trợ kích hoạt động khi quá tải [11], nhưng đánh đổi tính công bằng FIFO nghiêm ngặt và tách rời với tồn kho của ứng dụng đích.
+- **AWS Virtual Waiting Room [3]:** Lưu người dùng trong DynamoDB kết hợp bộ đếm tự tăng toàn cục trên ElastiCache for Redis; đảm bảo thứ tự rõ ràng nhưng khóa chặt vào hệ sinh thái AWS và khó kiểm soát chi phí/SPOF khi tự chủ hạ tầng [1].
+- **Koopmans (2024) — Distributed Virtual Waiting Room trên QPID + SWIM + TAG [1]:** Thiết kế phòng chờ ảo phân tán không có điểm lỗi đơn bằng Rust dựa trên hàng đợi ưu tiên phân tán **QPID** [4], phát hiện lỗi **SWIM** rút gọn [5] và tổng hợp cây **TAG** [8]. Koopmans hình thức hóa tính công bằng bằng **khoảng cách Kendall-Tau chuẩn hóa** ($\tau$) [6] và chứng minh qua *Deterministic Simulation Testing* [12] rằng hệ thống đạt $\tau \in [3{,}01\times 10^{-5},\; 8{,}43\times 10^{-4}]$ (nhỏ hơn nhiều cận trên $\tau \le 0{,}005$) và thông lượng 23,4–36,3 users/s (3–16 nút) trên tải 5.000 người dùng. Tuy nhiên, kiến trúc này giả định không phân mảnh mạng, đồng hồ đồng bộ tuyệt đối, luôn xếp hàng kể cả khi tải thấp, dùng tham số ngưỡng tĩnh và không gắn với giao dịch tồn kho ACID.
+- **Các hàng đợi ưu tiên phân tán khác:** **FOQS** của Meta [9] dựa vào cụm MySQL phân tán (stateless app nhưng đẩy độ phức tạp xuống tầng DB); **SprayList** [2] và hàng đợi ưu tiên phân tán nới lỏng của Lin & Liang [7] tăng khả năng mở rộng bằng cách lấy mẫu/nới lỏng thứ tự, dẫn tới sai lệch công bằng lớn hơn khi số nút tăng.
+
+**Vị trí đóng góp của TixFlow:** Thay vì thay thế hạ tầng mạng biên toàn cầu như Cloudflare hoặc hàng đợi thuần in-memory trên cây khung như QPID, TixFlow giải quyết bài toán **hệ thống đặt vé tự chủ hạ tầng (*self-hosted*)** bằng cách kết hợp **Redis Lua Strict FIFO + Active Session Lease + Adaptive/Predictive Admission** trực tiếp với **PostgreSQL ACID Inventory**, đảm bảo đồng thời tính công bằng, an toàn fail-closed và `oversold = 0`.
+
+### 1.3. Phạm vi triển khai
+
+Phạm vi hiện tại bao gồm: catalog/quản trị sự kiện (Organizer/Admin), xác thực tập trung Keycloak OIDC + PKCE, tồn kho GA & Reserved Seating, giữ chỗ có kiểm soát đồng thời, checkout & thanh toán mô phỏng, tiến trình nền Outbox/Inbox + RabbitMQ + phát hành vé QR/check-in, **Virtual Waiting Room (Phases 06–09A)**, **AI Booking Assistant** có xác nhận, và bộ đóng gói/vận hành VPS (Docker Compose, Nginx TLS, Prometheus/Grafana, backup/restore verifier). Thanh toán và thông báo vẫn là mô phỏng; các cổng nghiệm thu thực tế còn mở được liệt kê rõ tại Chương 5–6.
+
+Nguồn yêu cầu ban đầu: [use case](../phase-1-actors-and-use-cases.md), [business rules](../phase-1-business-rules.md).
