@@ -145,3 +145,34 @@ Tương tự Chương 5 của Koopmans (2024) — nơi tác giả chứng minh t
 **Lập luận đúng đắn:**
 1. *Fail-closed tại biên:* Khi policy của suất diễn khác `Disabled` và Redis không thể xác minh grant, Hold Gate trả `503 WAITING_ROOM_UNAVAILABLE` kèm `Retry-After` thay vì cho đi qua.
 2. *Bảo vệ hai lớp độc lập:* Ngay cả khi policy bị tắt (`Disabled`) hoặc nhiều khách cùng được cấp quyền đồng thời (ví dụ 1.000 người qua cổng cho 50 vé cuối), tầng PostgreSQL vẫn áp dụng khóa theo thứ tự ID ổn định, conditional `UPDATE` cho vé GA và partial unique index cho ghế cố định (`SeatAllocation`). Vì vậy tính đúng đắn tồn kho (`oversold = 0`) **không phụ thuộc** vào tính đúng đắn của Redis.
+### 5.5. Bất biến 5 — Ổn định điều tiết thích ứng và Dự báo có biên (*Adaptive & Predictive Control Safety*)
+
+**Phát biểu:** Bộ điều tiết thích ứng (Phase 08) và bộ dự báo tải AI (Phase 09A) không thể tạo dao động vô hạn (*oscillation*), không thể tự ý nâng tốc độ vượt trần cấu hình và luôn nhường quyền cho tín hiệu an toàn tức thời.
+
+**Lập luận đúng đắn:**
+1. *Giảm nhanh – tăng chậm (AIMD / Hysteresis):* Khi phát hiện `Stopped` (Hold p95 $\ge 4.000$ ms, 5xx $\ge 20\%$, DB probe $\ge 1.500$ ms, outbox $\ge 60$ s, hoặc Worker/broker mất tín hiệu > 30 s), budget lập tức về `0`. Khi `Degraded`, budget giảm một nửa (tối thiểu `1`). Để phục hồi tăng tốc, hệ thống bắt buộc phải đi qua **3 cửa sổ `Healthy` liên tiếp**, và mỗi cửa sổ chỉ tăng tối đa **10%** `maxGrantsPerSecond`.
+2. *Hết hạn an toàn (Stale-Safe):* Quyết định thích ứng trong Redis có hạn 15 giây; nếu quyết định quá cũ hoặc bị mất, Lua `GrantNext` trả `BUDGET` và ngừng cấp lượt mới.
+3. *Biên an toàn của `BoundedAuto` (Phase 09A):* Công thức ràng buộc cứng:
+   $$
+   \text{effectiveRate} = \min\!\big(\text{clamp}(\text{candidateRate}_{\text{AI}},\, r_{\min},\, r_{\max}),\; \text{deterministicSafeRate}\big)
+   $$
+   Mức giảm tối đa do dự báo bị chặn cứng ở **20%** `maxGrantsPerSecond`, chỉ áp dụng khi chế độ được bật tường minh (`BoundedAutoEnabled=true`, mặc định `false`), model đã pin SHA-256, suất diễn nằm trong danh sách canary allowlist (1–10 suất diễn), hệ thống đang `Healthy` và có ít nhất 20 Hold/60 giây. Dự báo không bao giờ được tăng vượt `deterministicSafeRate` hoặc thay đổi `maxConcurrentAdmissions`.
+
+---
+
+## 6. Đối chiếu Phương pháp Kiểm chứng và Khoảng trống Nghiên cứu
+
+Koopmans (2024, Chương 6) sử dụng chiến lược kiểm chứng hai tầng:
+1. **Deterministic Simulation Testing (DST)** (lấy cảm hứng từ FoundationDB — Wilson, 2014): mô phỏng đồng hồ, mạng và bộ sinh ngẫu nhiên xác định theo `run ID`, chạy 27 tổ hợp cấu hình × 1.000 lượt lặp với sự cố thêm/xóa node để đo trực tiếp $\tau$ và chứng minh các bất biến QPID.
+2. **Live Environment Testing:** triển khai các tiến trình thực giao tiếp qua HTTP trên máy chủ 2 vCPU / 8 GB RAM với 5.000 người dùng (tối đa 500 đồng thời) trên cấu hình 3, 8 và 16 node.
+
+TixFlow cũng áp dụng chiến lược kiểm chứng đa tầng nhưng thiên về **hạ tầng tích hợp thực tế**:
+- **Tầng 1 — Test tích hợp & chịu lỗi cô lập (Testcontainers PostgreSQL + Redis + RabbitMQ):** 156–157 test backend pass (gồm `WaitingRoomTests`, `WaitingRoomResilienceTests`, `WaitingRoomActiveSessionTests`, fault injection Phase 08).
+- **Tầng 2 — Chiến dịch chịu tải HTTP thực tế bằng k6 (Phase 09):** 3 API replica qua Nginx (tài nguyên giới hạn rõ ràng), 3 cặp đối chứng Active/Disabled với 5.000 join / 1.000 admission / 50 vé + Soak Active 30 phút (1.000 arrival).
+- **Tầng 3 — Chẩn đoán theo Correlation ID:** ghép log Nginx ↔ API ↔ `pg_stat_statements` cho 5.000 join và 11.268 status để bóc tách tail latency ([báo cáo chẩn đoán 05/12](reports/waiting-room-phase09-diagnostics-20261205.md)).
+
+### Những điểm TixFlow kế thừa để hoàn thiện tiếp từ Koopmans (2024)
+1. **Đo định lượng chỉ số Kendall-Tau ($\tau$) end-to-end trong k6:** Lưu cặp `(join_sent_ts, admitted_ts)` cho từng VU trong raw k6 để tính trực tiếp $\tau_{\text{e2e}}$ bên cạnh $\tau_{\text{server}} = 0$.
+2. **Bổ sung Deterministic Simulation Testing (DST) cho vòng lặp Adaptive/Predictive Controller:** Kiểm thử hàng nghìn kịch bản nhiễu trễ mạng, mất gói, dao động tải và lỗi đồng thời tái lập 100% theo seed mà không phụ thuộc tốc độ Docker/Testcontainers.
+3. **Chế độ không xếp hàng khi tải thấp (*Dynamic Activation*, Koopmans Mục 9.2):** Tự động cho đi thẳng (*fast-path*) khi lưu lượng thấp hơn ngưỡng an toàn và kích hoạt phòng chờ động khi phát hiện surge, giảm ma sát trải nghiệm người dùng so với việc bật `Active` thủ công.
+4. **Ước lượng thời gian chờ (*ETA*) theo tốc độ xả thực tế (Koopmans Mục 9.1):** Kết hợp `ZRANK` với trung bình trượt của `effectiveGrantsPerSecond` để hiển thị thời gian chờ ước tính có khoảng tin cậy thay vì chỉ hiển thị vị trí ước lượng.
