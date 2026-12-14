@@ -36,4 +36,22 @@ public sealed class WaitingRoomFairnessAndEstimatesTests
         Assert.Equal(4, report.MaxBackwardDisplacement);
         Assert.False(report.MeetsTarget);
     }
+
+    [Fact]
+    public void KendallTau_SingleAdjacentSwapOnLargeQueueStaysWellBelowTarget()
+    {
+        int n = 2_500;
+        string[] joinOrder = Enumerable.Range(0, n).Select(i => $"u-{i}").ToArray();
+        string[] exitOrder = (string[])joinOrder.Clone();
+        (exitOrder[42], exitOrder[43]) = (exitOrder[43], exitOrder[42]);
+
+        FairnessReport report = KendallTauFairness.Compute(joinOrder, exitOrder);
+
+        Assert.Equal(n, report.SampleSize);
+        Assert.Equal(1, report.DiscordantPairs);
+        Assert.Equal((long)n * (n - 1) / 2, report.TotalPairs);
+        Assert.True(report.NormalizedTau < 0.000001);
+        Assert.Equal(1, report.MaxBackwardDisplacement);
+        Assert.True(report.MeetsTarget);
+    }
 }
