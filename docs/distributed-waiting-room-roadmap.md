@@ -51,3 +51,16 @@
 
 ---
 
+## 1.3. Ý nghĩa và Chức năng Điều tiết Lưu lượng được Kiểm soát bằng AI (Phát hiện Lưu lượng Cao / Thấp)
+
+Trong thiết kế gốc của Koopmans (2024), có **hai hạn chế lớn** khi đưa vào hệ thống bán vé thực tế:
+1. Tham số `desired_user_count` (số người được phép vào site) là **hằng số tĩnh cài từ lúc khởi động** (Mục 4.5, trang 19), không tự co giãn theo sức khỏe thực tế của backend/DB.
+2. Hệ thống **ép 100% người dùng vào phòng chờ kể cả khi lưu lượng rất thấp** (Mục 7.1.1 & Mục 9.2, trang 43), tạo ma sát trải nghiệm không cần thiết (*unnecessary user friction*) vì bài toán quyết định *khi nào bật/tắt hàng chờ* (*không quá sớm gây phiền, không quá muộn gây sập site*) rất khó giải bằng ngưỡng tĩnh.
+
+TixFlow khắc phục đồng thời cả hai điểm nghẽn này bằng **Lớp Điều tiết Lưu lượng Kiểm soát bằng AI (*AI-Controlled Traffic Regulation*)** kết hợp dữ liệu dự báo chuỗi thời gian (1 / 5 / 15 phút) với tín hiệu sức khỏe tức thời (Hold p95/p99, 429/5xx, DB probe, RabbitMQ outbox lag):
+
+### A. Ý nghĩa thực tiễn & học thuật
+1. **Chủ động phòng ngừa (*Proactive*) thay vì phản ứng muộn (*Reactive*):** Bộ điều khiển ngưỡng tĩnh chỉ bóp lượt *sau khi* độ trễ DB đã tăng vọt hoặc lỗi 5xx đã xảy ra — khi đó cơn sóng đầu của flash sale đã kịp gây nghẽn connection pool và khóa dòng PostgreSQL. AI phát hiện sớm xu hướng tăng tốc lưu lượng (tốc độ `join/s`, `status RPS`, `queue growth rate`, lịch sắp mở bán) để siết phòng thủ **trước khi** tải chạm điểm gãy.
+2. **Tối ưu kép giữa *Bảo vệ hệ thống* (khi tải cao) và *Trải nghiệm mượt mà* (khi tải thấp):** Tránh hai cực đoan phổ biến của phòng chờ tĩnh — hoặc mở quá rộng gây sập DB lúc cao điểm, hoặc đóng quá chặt/bắt xếp hàng oan lúc thấp điểm làm tăng tỷ lệ khách bỏ mua (*abandonment rate*).
+3. **An toàn có biên (*Deterministically Bounded AI*) — không hy sinh tính đúng:** AI **không bao giờ** tự ý thao tác trực tiếp vào QPID, không tự tăng vượt ngưỡng an toàn cứng của hệ thống, không phá vỡ công bằng FIFO ($\tau \le 0{,}005$) và không can thiệp bất biến `oversold = 0` trên PostgreSQL.
+
