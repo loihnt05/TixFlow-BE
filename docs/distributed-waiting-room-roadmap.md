@@ -166,3 +166,31 @@ Mỗi phase được thiết kế nhỏ gọn, độc lập kiểm chứng và c
 
 ---
 
+### DVWR-P4 — Phát hiện lỗi SWIM rút gọn & Thay đổi Thành viên Cây khung Động
+- **Mục tiêu:** Đảm bảo tính **No-SPOF** và khả năng thêm/xóa node trực tuyến (*horizontal scaling*) mà không dừng hàng chờ (Koopmans Mục 4.6, 4.7, 5.1).
+- **Đầu việc chi tiết:**
+  1. **Simplified SWIM Fault Detector (Mục 4.6 & 4.6.1):**
+     - Mỗi node giữ danh sách đầy đủ các thành viên cụm (`MembershipList`).
+     - Thực hiện **Round-Robin Probe Target Selection** theo chu kỳ (`FaultDetectionPeriod`, ví dụ 500ms): xáo trộn vòng lặp và ping lần lượt từng node khác với `FaultDetectionTimeout` (ví dụ 200ms) để đảm bảo thời gian phát hiện lỗi có cận trên xác định.
+     - Không dùng indirect probe, không dùng suspicion mechanism và không dùng infection dissemination (broadcast trực tiếp sự kiện thay đổi thành viên để rút ngắn thời gian tạm dừng hàng chờ).
+  2. **Cập nhật Cây khung Xác định (Mục 4.7.1):**
+     - Mỗi cây khung đi kèm `SpanningTreeIterationNumber` (tăng 1 mỗi lần đổi).
+     - Thêm node: thêm đỉnh mới không có cạnh; Xóa node: bỏ đỉnh và mọi cạnh liên thuộc.
+     - Vòng lặp nối thành phần liên thông (*connected components*): chọn 2 thành phần theo heuristic xác định (ưu tiên cân bằng bậc cây và tối thiểu số cạnh thay đổi) rồi nối 1 cạnh giữa 2 đỉnh đại diện cho tới khi chỉ còn 1 thành phần liên thông duy nhất.
+     - Broadcast `(newTree, iterationNumber, addedOrRemovedNodeId)` tới mọi node còn lại.
+  3. **Áp dụng Cây khung & Chọn lại QPID Parent (Mục 4.7.2 & 4.7.3):**
+     - Bỏ qua cây có `iterationNumber` cũ hơn.
+     - Tính tập cạnh bị xóa và cạnh được thêm so với cây hiện tại.
+     - Với cạnh bị xóa: xóa khỏi `WeightTable`, hủy `Parent = null`, bật cờ `NeedsFindRoot = true`.
+     - Với cạnh được thêm: đăng ký hàng xóm mới vào `WeightTable` (chưa có giá trị cho tới khi nhận `Update`).
+     - Gửi `Update` tới mọi hàng xóm chưa có giá trị mới nhất.
+     - Chỉ chọn lại `Parent` khi đã có đủ trọng số của mọi hàng xóm trong `WeightTable`:
+       - Nếu có ít nhất 1 trọng số khác rỗng → chọn hàng xóm có trọng số nhỏ nhất (hoặc chính mình).
+       - Nếu toàn bộ rỗng (hàng chờ trống) → chọn hàng xóm nằm trên đường đi ngắn nhất tới node có **`NodeId` nhỏ nhất trong cụm** để bảo chứng duy nhất 1 Root.
+     - Sau khi chốt `Parent`, nếu `NeedsFindRoot == true` thì kích hoạt `FindRoot` và gửi vòng `Update` đồng bộ cuối.
+  4. **Xử lý Xung đột Đồng thời (Mục 4.7.4):**
+     - Khi 2 node đồng thời khởi phát thay đổi thành viên với cùng `iterationNumber` (tạo 2 cây khác nhau ở cùng phiên bản): node phát hiện xung đột **tái tạo toàn bộ cây khung từ đầu** bằng cách sắp xếp danh sách thành viên tăng dần theo `NodeId` và thêm lần lượt vào cây rỗng theo thuật toán xác định, tăng phiên bản rồi broadcast lại. Nhờ tính xác định, mọi node hội tụ về đúng một cây duy nhất.
+- **Tiêu chí nghiệm thu:** Kiểm chứng đầy đủ 3 bất biến của Mục 5.1: (1) đồ thị luôn là 1 cây khung liên thông không chu trình, (2) tối đa 1 QPID Root sau hội tụ, (3) mọi node còn sống hội tụ cùng danh sách thành viên & cây khung trong các kịch bản: join tuần tự, join đồng thời, crash 1 node, crash Root, và crash + join đồng thời gây xung đột `iterationNumber`.
+
+---
+
