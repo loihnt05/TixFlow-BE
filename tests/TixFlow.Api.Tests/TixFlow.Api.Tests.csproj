@@ -28,6 +28,9 @@
     <None Include="../../database/migrations/007_phase5_hold_concurrency.sql" Link="007_phase5_hold_concurrency.sql" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../database/migrations/008_phase6_checkout_payments.sql" Link="008_phase6_checkout_payments.sql" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\TixFlow.WaitingRoom.Core\TixFlow.WaitingRoom.Core.csproj" />
+  </ItemGroup>
   <Target Name="CopyFaultProbe" AfterTargets="Build">
     <ItemGroup><ProbeFiles Include="../TixFlow.FaultProbe/bin/$(Configuration)/$(TargetFramework)/*" /></ItemGroup>
     <Copy SourceFiles="@(ProbeFiles)" DestinationFolder="$(OutDir)FaultProbe" SkipUnchangedFiles="true" />

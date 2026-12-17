@@ -1055,6 +1055,9 @@
           "TixFlow.Domain": "[1.0.0, )"
         }
       },
+      "tixflow.waitingroom.core": {
+        "type": "Project"
+      },
       "tixflow.worker": {
         "type": "Project",
         "dependencies": {
