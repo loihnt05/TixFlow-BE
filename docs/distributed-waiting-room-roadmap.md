@@ -146,6 +146,7 @@ Mỗi phase được thiết kế nhỏ gọn, độc lập kiểm chứng và c
      - **Non-FIFO Channel Workaround (Mục 4.3.2):** Mỗi node giữ `OutgoingSeq[peerId]` và `IncomingSeq[peerId]`; mỗi khi gửi `Update` hoặc `FindRoot`, tăng bộ đếm và đính kèm; bên nhận bỏ qua mọi thông điệp có `seq < IncomingSeq[sender]`.
   4. **Khởi tạo mạng (Mục 4.4):** Node khởi đầu tự đặt trọng số ban đầu và `Parent = self`; các node tham gia sau đi qua quy trình Membership Change ở DVWR-P4.
 - **Tiêu chí nghiệm thu:** Bộ test thủ công (*hand-made tests*) xác minh trên mạng 1, 3, 5, 8 node: đúng thứ tự ưu tiên toàn cục, luôn có tối đa 1 Root, giữ đúng bất biến bảng trọng số QPID (Eq. 1), và không hỏng trạng thái khi cố tình đảo ngược thứ tự gửi thông điệp `Update`/`FindRoot`.
+- **Trạng thái (17/12/2026): DONE** — Đã cài đặt `LocalTicketQueue`, `QpidMessages` (bỏ return message của `DeleteMin`), `PeerSequenceTracker` (bộ đếm đơn điệu kênh non-FIFO), `QpidWeightTable` (lazy updating theo nhánh), `QpidNodeEngine` (có buffer chống ping-pong khi `DeleteMin` vượt `FindRoot` trên kênh non-FIFO) và `QpidInvariantChecker` (kiểm tra $\le 1$ root & Eq. 1). Kiểm thử `DvwrQpidComponentsTests` + `DvwrQpidProtocolTests` (gồm mạng 1/3/5/8 node và đảo thứ tự gói tin LIFO/ngẫu nhiên) đạt **10/10 passed** (tổng suite DVWR **30/30 passed** trên bản Release, 0 warning).
 
 ---
 
