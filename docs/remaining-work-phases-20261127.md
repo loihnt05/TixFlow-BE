@@ -121,9 +121,24 @@ Ngày 05/12/2026, stack Docker project `tixflow-acceptance` đã khởi động 
 - [x] Offline deployment tests 9/9 đạt; hai Bash script sửa đổi qua syntax check Linux.
 - [ ] Chưa có VPS/DNS/SSH; HTTPS, browser E2E, backup off-host, restore toàn stack, RTO/RPO, rollback và alert tới operator chưa được đo. Phase 09/10 vẫn còn gate riêng.
 
-## Phase 12 — Bổ sung học thuật và đồng bộ hồ sơ (14/12/2026)
+## Nhánh Kiến trúc Mới — Distributed Virtual Waiting Room (`DVWR-P1` → `DVWR-P9`, bổ sung 17/12/2026)
+
+*Chi tiết kỹ thuật từng phase, cấu trúc mã nguồn và tiêu chí kiểm chứng nằm tại [distributed-waiting-room-roadmap.md](distributed-waiting-room-roadmap.md). Thứ tự thực hiện bắt buộc đi từ lõi xác định (`DVWR-P1..P5`) rồi mới lên mạng thật (`DVWR-P6..P8`) để dễ tái lập lỗi bằng seed trước khi chạy đa tiến trình.*
+
+- [ ] **DVWR-P1 — Lõi xác định & `Ticket`/`Pass` mật mã:** Khởi tạo `TixFlow.WaitingRoom.Core` (clock/random/transport trừu tượng), `QueueWeight(join_time, ticket_id, node_id)`, cấu trúc `Ticket`/`Pass` ký HMAC-SHA256/Ed25519 và unit test 100% pass.
+- [ ] **DVWR-P2 — Modified QPID Engine:** Local priority queue, cây khung có gốc, bảng trọng số lazy update, tối ưu bỏ return `deleteMin`, bộ đếm non-FIFO theo cặp node, và hand-made protocol tests pass.
+- [ ] **DVWR-P3 — TAG Aggregation & Distributed Eviction:** Trigger đồng bộ chỉ chạy tại QPID Root, cộng dồn `(active, waiting)` kèm `iteration` tăng đơn điệu, xả `min(queue, desired - active)` qua `deleteMin`, và dọn hết hạn.
+- [ ] **DVWR-P4 — Simplified SWIM & Dynamic Spanning Tree Membership:** Round-Robin ping + direct broadcast, cập nhật cây khung xác định theo `iteration_number`, bỏ/chọn lại QPID parent, và tái tạo cây theo thứ tự ID khi xung đột đồng thời.
+- [ ] **DVWR-P5 — Deterministic Simulation Testing (DST):** Xây `TixFlow.WaitingRoom.SimTests` bước 1ms, chạy ma trận 27 tổ hợp (Bảng 6.1 Koopmans) + kịch bản dropout/interlacing/>2.500 user, khẳng định 0 lỗi bất biến và $\tau \le 0{,}005$.
+- [ ] **DVWR-P6 — Node Runtime & Tích hợp TixFlow:** Xây `TixFlow.WaitingRoom.Node`, bổ sung công tắc `WaitingRoom:Engine = DistributedQpid | RedisFifo` trong `TixFlow.Api`, sticky router + failover re-queue theo `join_time`, cầu nối Hold Gate + cập nhật `tixflow-frontend`.
+- [ ] **DVWR-P7 — Cải tiến Production (Ch. 9) & Điều tiết Lưu lượng kiểm soát bằng AI (Cao tải / Thấp tải):** Ước lượng vị trí bằng histogram qua TAG + ETA; Fast-path User Slots khi tải thấp; bộ phân loại & điều khiển AI (`HighSurge` / `Normal` / `Low`, `Shadow → Advisory → BoundedAuto`) chủ động thu hồi fast-path & co hẹp `desired_user_count`/giãn `next_refresh_time` khi dự báo lưu lượng cao, và mở rộng dần theo hysteresis + bật fast-path khi lưu lượng thấp.
+- [ ] **DVWR-P8 — Live Multi-Node Testing (3/8/16 node) & Benchmark đối chứng:** Đo tải 5.000 user trên 3/8/16 node, diễn tập chaos kill node/Root, và đối chứng k6 `Disabled` vs `RedisFifo` vs `DistributedQpid` tĩnh vs `DistributedQpid + AI Control` (gồm kịch bản biến thiên Low → Surge → Low).
+- [ ] **DVWR-P9 — Đóng cổng E2E, Live AI, VPS & Bàn giao KLTN:** Hoàn tất Phase 04/05 browser E2E, Phase 10 Live AI, Phase 11 triển khai cụm DVWR lên VPS HTTPS và Phase 12 báo cáo/video demo.
+
+## Phase 12 — Bổ sung học thuật và đồng bộ hồ sơ (14/12/2026, cập nhật 17/12/2026)
 
 - [x] Hoàn thiện [đặc tả hình thức, độ đo công bằng Kendall-Tau và phân tích tính đúng đắn Waiting Room](virtual-waiting-room-formal-spec-and-analysis.md) đối chiếu từ Koopmans (2024).
 - [x] Hoàn thiện [tổng quan nghiên cứu học thuật, bảng so sánh đa chiều và 12 tài liệu tham khảo chuẩn](related-work-and-bibliography.md).
+- [x] Ban hành [lộ trình xây dựng Distributed Virtual Waiting Room theo QPID + SWIM + TAG (`DVWR-P1` → `DVWR-P9`)](distributed-waiting-room-roadmap.md) ngày 17/12/2026 và đồng bộ với các tài liệu phase cũ.
 - [x] Đồng bộ [thesis-report.md](release/thesis-report.md), [diagrams.md](release/diagrams.md), [api-guide.md](release/api-guide.md) và [virtual-waiting-room-tixflow.md](virtual-waiting-room-tixflow.md) với kết quả tháng 12/2026; giữ nguyên toàn bộ cổng nghiệm thu còn mở.
-- [ ] Xuất lại `openapi.json` cuối cùng, quay video demo 8–12 phút, định dạng Word theo mẫu trường và chốt số liệu sau khi đóng Phase 09–11.
+- [ ] Cập nhật báo cáo 6 chương, xuất lại `openapi.json`, quay video demo 8–12 phút (gồm kịch bản node failover sống của DVWR), định dạng Word theo mẫu trường và chốt số liệu sau khi đóng `DVWR-P1..P9` và Phase 10–11.
