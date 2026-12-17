@@ -80,3 +80,18 @@ TixFlow khắc phục đồng thời cả hai điểm nghẽn này bằng **Lớ
 
 ---
 
+## 2. Giả định Môi trường & 3 Ràng buộc Hình thức (Khóa trước khi code)
+
+Theo Koopmans (2024, Mục 2.2 & 2.3):
+
+1. **3 Ràng buộc chất lượng bắt buộc:**
+   - **Ràng buộc 1 (Fairness):** Khoảng cách Kendall-Tau chuẩn hóa giữa thứ tự `Join` và thứ tự `Evicted/Leave` phải tiệm cận $0$, đạt ngưỡng **$\tau \le 0{,}005$** ngay cả khi có node thêm/xóa động.
+   - **Ràng buộc 2 (Active Capacity):** Số người dùng đang truy cập vào luồng mua vé (`on_site / active passes`) bám sát `desired_user_count` (`maxConcurrentAdmissions`) — có thể dao động biên nhẹ trong cửa sổ giữa hai nhịp TAG nhưng không vượt quá lớn và luôn xả thêm ngay khi còn chỗ trống.
+   - **Ràng buộc 3 (No-SPOF & Inventory Safety):** Bất kỳ node Waiting Room nào dừng đột ngột cũng không làm gián đoạn hàng chờ (khi còn $\ge 1$ node sống); đồng thời tầng PostgreSQL giữ tuyệt đối bất biến **`oversold = 0`** trong mọi kịch bản.
+2. **Giả định môi trường (ghi minh bạch trong đặc tả và báo cáo):**
+   - *Mạng:* Không xử lý phân mảnh mạng (*network partitions*) ở phạm vi lõi QPID/SWIM; gói tin gửi tới node chưa chết sẽ đến trong thời gian hữu hạn (không yêu cầu kênh truyền đảm bảo FIFO vì đã có *FIFO workaround*).
+   - *Mô hình lỗi:* *Crash-stop* hoàn toàn (node hoặc chạy bình thường hoặc dừng hẳn), tần suất sự cố tương đối hiếm.
+   - *Đồng hồ:* Đồng hồ giữa các node Waiting Room đồng bộ (qua NTP/chrony) và tăng đơn điệu.
+
+---
+
