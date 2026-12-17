@@ -52,6 +52,24 @@ Theo [đặc tả AI dự báo](ai-predictive-admission-spec.md), bổ sung dự
 
 **Tiêu chí nghiệm thu:** dự báo và cảnh báo được so với baseline trên dữ liệu tách theo thời gian; có raw evidence cho cảnh báo giả/bỏ sót, lead time và lỗi dự báo. Đối chứng cùng workload với admission thích ứng hiện tại phải đạt SLO, FIFO, `activeUsers ≤ capacity`, `oversold=0`, fallback khi model/metric lỗi và rollback khi canary lỗi. **Trạng thái: đã có baseline, thu log Shadow, script huấn luyện/nạp model có checksum, đo sai số sau một phút và đường `BoundedAuto` giảm tối đa 20% grant rate khi đủ điều kiện; chế độ này mặc định tắt, chưa có dữ liệu/model đã nghiệm thu hoặc canary production.**
 
+## Nhánh kiến trúc mục tiêu mới — Distributed Virtual Waiting Room (`DVWR-P1` → `DVWR-P9`)
+
+*Đặc tả kỹ thuật đầy đủ từng pha, cấu trúc dữ liệu, giao thức và tiêu chí nghiệm thu xem tại [distributed-waiting-room-roadmap.md](distributed-waiting-room-roadmap.md).*
+
+| Phase mới | Nội dung cốt lõi (theo Koopmans 2024 + TixFlow) | Tiêu chí đóng Phase | Trạng thái |
+| --- | --- | --- | --- |
+| **DVWR-P1** | Lõi xác định `TixFlow.WaitingRoom.Core`, trọng số `(join_time, ticket_id, node_id)`, ký mật mã `Ticket` & `Pass` | Unit test pass chữ ký/tamper/expiry và thứ tự toàn phần `QueueWeight` | **CHƯA BẮT ĐẦU (NEXT)** |
+| **DVWR-P2** | Hàng đợi ưu tiên phân tán **QPID** (local queue, cây khung, bảng trọng số lazy update, bỏ return `deleteMin`, bộ đếm non-FIFO) | Hand-made tests pass: $\le 1$ root, bất biến QPID (Eq. 1), chịu thông điệp lệch thứ tự | **CHƯA BẮT ĐẦU** |
+| **DVWR-P3** | Xả hàng phân tán bằng **TAG Aggregation** (trigger đồng bộ chỉ chạy ở QPID Root, đếm active/waiting, `deleteMin`, cleanup) | Test xác minh chồng lấn TAG, node lỗi giữa chừng không treo, xả đúng `min(queue, desired - active)` | **CHƯA BẮT ĐẦU** |
+| **DVWR-P4** | **Simplified SWIM** (Round-Robin probing, direct broadcast) & **Dynamic Spanning Tree Membership** (kể cả tái tạo xác định khi xung đột `iteration_number`) | Chứng minh 3 bất biến Membership khi thêm/xóa/crash node và xung đột đồng thời | **CHƯA BẮT ĐẦU** |
+| **DVWR-P5** | **Deterministic Simulation Testing (DST)** bước 1ms: ma trận 27 tổ hợp (100/500/2.500 user × 0/1/5 churn × Target 20/100/INF) + Advanced DST (dropout, >2.500 user) | 0 lỗi bất biến; **Normalized Kendall-Tau $\tau \le 0{,}005$** trên toàn bộ ma trận | **CHƯA BẮT ĐẦU** |
+| **DVWR-P6** | **Node Runtime HTTP** (`TixFlow.WaitingRoom.Node`), **Interface Sticky Router + Failover Re-queue** trong `TixFlow.Api` (`WaitingRoom:Engine = DistributedQpid`), cập nhật Frontend & Hold Gate | Test tích hợp cụm 3 node + PostgreSQL: kill node giữa chừng vẫn re-queue giữ FIFO, chống bypass Hold, `oversold = 0` | **CHƯA BẮT ĐẦU** |
+| **DVWR-P7** | Mở rộng Future Work Ch. 9 & **Điều tiết lưu lượng kiểm soát bằng AI (Cao tải / Thấp tải)**: (7A) Ước lượng vị trí histogram qua TAG + ETA; (7B) Fast-path User Slots khi tải thấp; (7C) AI nhận diện chế độ `HighSurge` / `Normal` / `Low` để tắt/mở `fastPathSlots`, co giãn có biên `desired_user_count` của TAG và điều chỉnh `next_refresh_time` (`Shadow → Advisory → BoundedAuto`) | Giảm sai số ước lượng top-10; tải thấp đi thẳng không ma sát; tải cao chủ động kích hoạt hàng chờ & co hẹp trước khi DB nghẽn; fallback an toàn khi model/metric lỗi | **CHƯA BẮT ĐẦU** |
+| **DVWR-P8** | **Live Multi-Node Testing (3 / 8 / 16 node)** 5.000 user, Chaos kill node, và **Benchmark đối chứng k6** (`Disabled` vs `RedisFifo` vs `DistributedQpid` tĩnh vs `DistributedQpid + AI Control` trên kịch bản Low → Surge → Low) | Raw artifacts tái lập, $\tau_{\text{e2e}} \le 0{,}005$, `oversold = 0`, chứng minh No-SPOF và hiệu quả giảm ma sát thấp tải / chống nghẽn cao tải của AI | **CHƯA BẮT ĐẦU** |
+| **DVWR-P9** | Đóng E2E browser, Live AI (20 case), triển khai cụm DVWR lên VPS HTTPS + Grafana metrics + Backup/Restore & Báo cáo KLTN cuối kỳ | Đạt toàn bộ cổng bàn giao KLTN và video demo 8–12 phút có trình diễn node failover sống | **CHƯA BẮT ĐẦU** |
+
+---
+
 ## Hướng mở rộng sau nghiệm thu
 
-Randomized pre-queue, SSE/WebSocket và Redis Pub/Sub là lựa chọn sản phẩm, không phải điều kiện để FIFO polling hiện tại hoạt động. Chỉ triển khai khi có yêu cầu công bằng trước giờ mở bán hoặc phép đo chứng minh polling không đáp ứng được tải mục tiêu.
+Randomized pre-queue (xổ số đầu giờ trước thời điểm mở bán), phân mảnh mạng (*network partition tolerance* / quorum cho cụm multi-region) và SSE/WebSocket là lựa chọn sản phẩm mở rộng sau khóa luận. Không triển khai trước khi hoàn tất và đóng cổng `DVWR-P1` → `DVWR-P9`.
