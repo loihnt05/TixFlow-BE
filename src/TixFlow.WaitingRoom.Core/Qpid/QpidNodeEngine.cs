@@ -362,21 +362,34 @@ public sealed class QpidNodeEngine
     }
 
     /// <summary>
-    /// If this node is currently root after membership parent election, verifies whether a neighbor
-    /// holds a strictly smaller weight and initiates <c>findRoot</c> if so (Koopmans Sec. 4.7.2–4.7.3).
+    /// Triggers the Koopmans Sec. 4.7.2–4.7.3 post-membership <c>findRoot</c> step once a node
+    /// whose edges were removed has elected its new parent: if the new parent is a neighbor, sends
+    /// <c>findRoot</c> along that parent pointer so a crashed root's token is cleanly recovered;
+    /// if self is root, transfers rootship if a neighbor holds a strictly smaller weight.
     /// </summary>
-    internal void TriggerFindRootIfNeededAfterMembership()
+    internal void TriggerFindRootAfterMembership()
     {
-        if (!IsRoot)
+        if (!Parent.HasValue)
         {
             return;
         }
 
-        var (bestHolder, bestWeight) = WeightTable.GetGlobalMinEntry();
-        if (bestWeight is not null && bestHolder != SelfId)
+        if (IsRoot)
         {
-            TransferRootTo(bestHolder);
+            var (bestHolder, bestWeight) = WeightTable.GetGlobalMinEntry();
+            if (bestWeight is not null && bestHolder != SelfId)
+            {
+                TransferRootTo(bestHolder);
+            }
+            else
+            {
+                PropagateUpdates(forceInitialEmpty: true);
+            }
+
+            return;
         }
+
+        TransferRootTo(Parent.Value);
     }
 
     /// <summary>
