@@ -76,7 +76,7 @@ TixFlow khắc phục đồng thời cả hai điểm nghẽn này bằng **Lớ
 - **Công thức giới hạn cứng:**
   $$\text{effectiveTarget} = \min\!\big(\text{clamp}(\text{AI\_Target},\, C_{\min},\, C_{\max}),\; \text{deterministicSafeTarget}\big)$$
 - **Quy tắc nhường quyền ưu tiên:** Tín hiệu sức khỏe tức thời (`Stopped` / `Degraded` từ Hold p95, 5xx, DB probe, Worker/outbox) luôn có quyền phủ quyết AI; nếu model AI lỗi, timeout, `confidence`/`dataQuality` thấp hoặc dự báo quá hạn (`Stale`), cụm tự động **fallback** tức thì về bộ điều khiển thích ứng xác định.
-- **Lộ trình bật an toàn 3 cấp:** `Shadow` (chỉ dự báo, ghi log & đánh giá MAE/WAPE) → `Advisory` (đề xuất cho Operator/Admin duyệt kèm `reasonCodes`) → `BoundedAuto` (tự động điều chỉnh trong biên khóa cứng trên danh sách canary, có kill switch tức thì; mặc định tắt cho tới khi qua đối chứng thực nghiệm ở `DVWR-P8`).
+- **Lộ trình bật an toàn 3 cấp:** `Shadow` (chỉ dự báo, ghi log & đánh giá MAE/WAPE) → `Advisory` (đề xuất cho Operator/Admin duyệt kèm `reasonCodes`) → `BoundedAuto` (tự động điều chỉnh trong biên khóa cứng trên danh sách canary, có kill switch tức thì; mặc định tắt cho tới khi qua đối chứng thực nghiệm ở `DVWR-P9`).
 
 ---
 
@@ -95,9 +95,9 @@ Theo Koopmans (2024, Mục 2.2 & 2.3):
 
 ---
 
-## 3. Kế hoạch Chia Giai đoạn Chi tiết (DVWR Phase 1 → Phase 9)
+## 3. Kế hoạch Chia Giai đoạn Chi tiết (DVWR Phase 1 → Phase 10)
 
-Mỗi phase được thiết kế nhỏ gọn, độc lập kiểm chứng và có **Cổng nghiệm thu (Exit Gate)** rõ ràng trước khi chuyển bước.
+Mỗi phase được thiết kế nhỏ gọn, độc lập kiểm chứng và có **Cổng nghiệm thu (Exit Gate)** rõ ràng trước khi chuyển bước. *(Lưu ý: `DVWR-P8` có thể chạy sớm/song song để lấy bộ số liệu chuẩn tham chiếu bằng Rust từ `zegevlier/waitingroom` rồi đối chiếu lại sau `DVWR-P6/P7`.)*
 
 | Mã Phase | Tên giai đoạn | Phạm vi đối chiếu Koopmans (2024) & TixFlow | Dự án / Module chạm tới | Điều kiện đóng Phase (Exit Gate) |
 |---|---|---|---|---|
@@ -108,8 +108,9 @@ Mỗi phase được thiết kế nhỏ gọn, độc lập kiểm chứng và c
 | **DVWR-P5** | **Deterministic Simulation Testing (DST)** & Đo **Kendall-Tau** | Mục 6.1, 9.4, Phụ lục A.2 | `tests/TixFlow.WaitingRoom.SimTests` *(mới)* | Chạy đạt 27 tổ hợp (100/500/2.500 user × 0/1/5 node churn × Target 20/100/INF), $\tau \le 0{,}005$, 0 lỗi bất biến + kịch bản dropout/interlacing |
 | **DVWR-P6** | **Node Runtime HTTP**, **Interface Router** & Tích hợp TixFlow | Mục 4.1, 4.2 + TixFlow Booking/UI | `src/TixFlow.WaitingRoom.Node` *(mới)*, `TixFlow.Api`, `tixflow-frontend` | Cụm 3 node sống chạy cùng `TixFlow.Api` + PostgreSQL: sticky routing, kill 1 node giữa chừng client tự re-queue đúng thứ tự, Hold Gate & `oversold=0` |
 | **DVWR-P7** | Cải tiến Production (**Future Work Ch. 9** + **Điều tiết lưu lượng bằng AI cao/thấp**) | Mục 9.1, 9.2 + Phase 08/09A (`ai-predictive-admission-spec.md`) | `Core`, `Node`, `TixFlow.Api`, `tixflow-frontend` | (7A) Ước lượng vị trí & ETA qua TAG; (7B) Fast-path User Slots khi tải thấp; (7C) Bộ điều khiển AI phân biệt **lưu lượng cao / thấp** điều chỉnh `fastPathSlots`, `desired_user_count` & `next_refresh_time` theo `Shadow → Advisory → BoundedAuto` có fallback an toàn |
-| **DVWR-P8** | **Live Multi-Node Testing (3/8/16 node)** & **So sánh 3 chiều k6** | Mục 6.2 + TixFlow Phase 09/10 | `docker-compose.dvwr*.yml`, `load/`, `scripts/` | Đo tải 5.000 user trên 3/8/16 node; diễn tập chaos kill node; báo cáo so sánh 3 chiều `Disabled` vs `RedisFifo` vs `DistributedQpid` |
-| **DVWR-P9** | **Nghiệm thu E2E, Live AI, Triển khai VPS & Bàn giao KLTN** | TixFlow Phase 04/05, 10, 11, 12 | Toàn stack + `docs/release/` | Đóng E2E browser, chấm 20 case AI thật, deploy cụm DVWR + TixFlow lên VPS HTTPS, diễn tập restore, video demo 8–12 phút & báo cáo 6 chương |
+| **DVWR-P8** | **Benchmark Nhanh & Kiểm chứng Số liệu bằng Rust** (`zegevlier/waitingroom`) | Ch. 6 (`github.com/zegevlier/waitingroom`), Bảng 6.1, 6.2 & Phụ lục A.2 | `benchmarks/rust-waitingroom/` *(mới)*, `docs/reports/dvwr-rust-benchmark.md` | Tái lập nhanh bằng Rust `cargo --release`: 27 tổ hợp × 1.000 lượt DST ($\tau \le 0{,}005$) + Live 3/8/16 node (5.000 user, 500 concurrent); chạy Rust load harness đối chiếu chéo số liệu với TixFlow DVWR |
+| **DVWR-P9** | **Live Multi-Node TixFlow (3/8/16 node)** & **Đối chứng 4 Biến thể k6** | Mục 6.2 + TixFlow Phase 09/10 + AI Cao/Thấp | `docker-compose.dvwr*.yml`, `load/`, `scripts/` | Đo tải 5.000 user trên 3/8/16 node TixFlow; diễn tập chaos kill node/Root; báo cáo đối chứng `Disabled` vs `RedisFifo` vs `DistributedQpid` tĩnh vs `DistributedQpid + AI Control` |
+| **DVWR-P10** | **Nghiệm thu E2E, Live AI, Triển khai VPS & Bàn giao KLTN** | TixFlow Phase 04/05, 10, 11, 12 | Toàn stack + `docs/release/` | Đóng E2E browser, chấm 20 case AI thật, deploy cụm DVWR + TixFlow lên VPS HTTPS, diễn tập restore, video demo 8–12 phút & báo cáo 6 chương |
 
 ---
 
@@ -126,6 +127,7 @@ Mỗi phase được thiết kế nhỏ gọn, độc lập kiểm chứng và c
      - `Identifier (Guid)`, `EventSessionId (Guid)`, `Subject (string)`, `NodeId`, `QueueJoinTimeMs (long)`, `PassCreationTimeMs (long)`, `ExpiryTimeMs (long)`, `EvictionTimeMs (long)`.
   5. Cài đặt lớp ký và xác minh mật mã `ITokenSigner` (HMAC-SHA256 / Ed25519 với key rotation ID) để mọi node trong cụm đều xác minh được `Ticket`/`Pass` do node khác cấp mà không cần hỏi DB hay Redis.
 - **Tiêu chí nghiệm thu:** Build sạch; unit test kiểm tra 100% tính toàn vẹn chữ ký, từ chối sửa đổi trường (`join_time`, `subject`, `event_session_id`), từ chối hết hạn, và thứ tự toàn phần của `QueueWeight`.
+- **Trạng thái (17/12/2026): DONE** — Đã tạo `src/TixFlow.WaitingRoom.Core` (0 warning dưới `TreatWarningsAsErrors`), cài đặt `NodeId`/`TicketIdentifier`/`EventSessionKey`, `ISimulationClock`/`ManualSimulationClock`/`SystemSimulationClock`, `SeededRandom` (SplitMix64), `INodeTransport`, `QueueWeight`, `WaitingRoomTicket`/`WaitingRoomPass`, hợp đồng `Join`/`CheckIn`/`Leave` và `HmacTokenSigner` (HMAC-SHA256 + domain separation + key rotation + constant-time verify). Kiểm thử `DvwrPrimitivesAndWeightTests` + `DvwrTokenSignerTests` đạt **20/20 passed**.
 
 ---
 
@@ -256,18 +258,36 @@ Mỗi phase được thiết kế nhỏ gọn, độc lập kiểm chứng và c
 
 ---
 
-### DVWR-P8 — Live Multi-Node Testing (3 / 8 / 16 Node) & Chiến dịch Benchmark 3 Chiều
-- **Mục tiêu:** Đánh giá thực nghiệm trên môi trường đa tiến trình thực tế (Koopmans Mục 6.2) và đối chứng khoa học với kiến trúc Redis cũ của TixFlow.
+### DVWR-P8 — Benchmark Nhanh & Kiểm chứng Số liệu bằng Rust (Reference `zegevlier/waitingroom` & Rust Harness)
+- **Mục tiêu:** Sử dụng trực tiếp ngôn ngữ **Rust** (`cargo --release`, tham chiếu mã nguồn gốc của luận văn tại `https://github.com/zegevlier/waitingroom`) để **chạy benchmark tốc độ cao**, tái lập & kiểm chứng toàn bộ bảng số liệu của Koopmans (2024) trên phần cứng thực đo của đề tài, đồng thời tạo **đường chuẩn đối chiếu chéo (*Cross-Implementation Ground Truth*)** cho cài đặt DVWR của TixFlow.
+- **Tính linh hoạt thực thi:** Có thể chạy **sớm hoặc song song** ngay sau khi chốt đặc tả để khóa bộ số liệu tham chiếu Rust trước, sau đó chạy vòng đối chiếu trực tiếp với `TixFlow.WaitingRoom.Node` (.NET 8) ngay khi hoàn tất `DVWR-P6/P7`.
+- **Đầu việc chi tiết:**
+  1. **Tái lập bộ Benchmark DST tốc độ cao bằng Rust (Bảng 6.1 & Phụ lục A.2):**
+     - Biên dịch bản `--release` của mô phỏng xác định trên Rust (`benchmarks/rust-waitingroom/`), chạy đầy đủ **27 tổ hợp × 1.000 lượt lặp (= 27.000 simulation runs)** với tốc độ native (không chi phí GC).
+     - Kiểm chứng lại toàn bộ số liệu gốc: khoảng cách **Normalized Kendall-Tau ($\tau$)** kỳ vọng nằm trong vùng $[3{,}01\times 10^{-5},\; 8{,}43\times 10^{-4}]$ (đều $\le 0{,}005$) và tổng thời gian xả mô phỏng (ms); xuất raw CSV + biểu đồ (tương đương Hình 6.1–6.3 của Koopmans).
+  2. **Tái lập Benchmark Live Multi-Node bằng Rust (Bảng 6.2 — 3 / 8 / 16 node):**
+     - Khởi chạy cụm **3, 8 và 16 tiến trình node Rust** độc lập giao tiếp qua HTTP; dùng **Rust async load generator** (`tokio`/`reqwest`) bắn tải **5.000 người dùng (tối đa 500 đồng thời)**, lặp 3 lượt độc lập mỗi cấu hình.
+     - Thu thập và đối chiếu: thời gian hoàn tất từng run (s), thông lượng trung bình (`users/s` — tham chiếu luận văn: 36,3 / 33,4 / 23,4 users/s trên 2 vCPU / 8 GB RAM), độ trễ `p50/p95/p99`, mức bão hòa CPU/RAM và **Kendall-Tau end-to-end ($\tau_{\text{e2e}}$)**.
+  3. **Đối chiếu chéo Rust Reference vs TixFlow DVWR (.NET 8) & Tùy chọn Node Rust Plug-in:**
+     - Dùng chính **Rust load generator** ở bước 2 bắn cùng kịch bản 5.000 user vào cả **(a) cụm Rust tham chiếu** và **(b) cụm `TixFlow.WaitingRoom.Node` (.NET 8)** trên cùng cấu hình CPU/RAM để đối chiếu công bằng về thông lượng, tail latency, bộ nhớ và $\tau_{\text{e2e}}$.
+     - Kiểm tra tính đúng đắn số liệu giữa hai bản cài đặt (*cross-verification*): đảm bảo sai lệch hành vi thuật toán QPID/TAG/SWIM bằng 0.
+     - *(Tùy chọn mở rộng)* Đánh giá phương án cắm trực tiếp cụm **Rust Waiting Room Node** phía sau lớp Interface `TixFlow.Api` nếu môi trường VPS thực tế cần tiết kiệm RAM tối đa trong khi vẫn giữ toàn bộ lõi Booking/PostgreSQL/AI bằng .NET 8.
+- **Tiêu chí nghiệm thu:** Hoàn tất đủ 27.000 lượt DST và 3×3 cấu hình Live (3/8/16 node) trên Rust với raw CSV/JSON + thông số phần cứng tái lập; $\tau \le 0{,}005$; lập bảng đối chiếu số liệu **Koopmans (2024) vs Rust Re-run vs TixFlow DVWR** lưu tại `docs/reports/dvwr-rust-benchmark.md`.
+
+---
+
+### DVWR-P9 — Live Multi-Node TixFlow (3 / 8 / 16 Node) & Chiến dịch Benchmark Đối chứng 4 Biến thể
+- **Mục tiêu:** Đánh giá thực nghiệm trên hệ thống TixFlow tích hợp đầy đủ (đa tiến trình thực tế + PostgreSQL ACID + Hold/Checkout/Payment + AI điều tiết cao/thấp) và đối chứng khoa học với kiến trúc Redis cũ.
 - **Đầu việc chi tiết:**
   1. Dựng cấu hình Docker Compose có giới hạn CPU/RAM rõ ràng cho cụm **3 node, 8 node và 16 node** `TixFlow.WaitingRoom.Node` kết nối với `TixFlow.Api`, Nginx và PostgreSQL (`docker-compose.dvwr.scale.yml`).
-  2. **Thực nghiệm 1 — Tái lập Live Throughput Scaling (Koopmans Bảng 6.2):**
-     - 5.000 người dùng (tối đa 500 đồng thời), chạy 3 lượt độc lập trên mỗi cấu hình **3 / 8 / 16 node**; đo tổng thời gian xả, thông lượng trung bình (`users/s`), mức sử dụng CPU/RAM và chỉ số Kendall-Tau end-to-end ($\tau_{\text{e2e}}$).
+  2. **Thực nghiệm 1 — Tái lập Live Throughput Scaling trên TixFlow (Koopmans Bảng 6.2):**
+     - 5.000 người dùng (tối đa 500 đồng thời), chạy 3 lượt độc lập trên mỗi cấu hình **3 / 8 / 16 node** (có thể chạy song song bằng **k6** và **Rust load harness** từ `DVWR-P8`); đo tổng thời gian xả, thông lượng trung bình (`users/s`), mức sử dụng CPU/RAM và chỉ số Kendall-Tau end-to-end ($\tau_{\text{e2e}}$).
      - Ghi nhận sự đánh đổi giữa số node (số hop của `deleteMin`) và thông lượng/khả năng mở rộng bộ nhớ.
   3. **Thực nghiệm 2 — Diễn tập Chaos / No-SPOF Failover:**
      - Giữa đợt flash crowd 5.000 người dùng, dừng đột ngột 1–2 node Waiting Room (gồm cả kịch bản dừng đúng QPID Root).
      - Đo thời gian phát hiện lỗi SWIM, thời gian hội tụ cây khung, tỷ lệ người dùng được re-queue thành công, $\tau_{\text{e2e}}$, và xác nhận `oversold = 0`.
-  4. **Thực nghiệm 3 — Chiến dịch k6 So sánh 3 Chiều + Đối chứng AI Điều tiết Cao/Thấp (Đóng góp nổi bật của KLTN):**
-     - Chạy cùng kịch bản flash sale (5.000 join / 1.000 lượt mua / 50 vé thật, 3 lượt độc lập) + kịch bản biến thiên tải 3 pha (*Low Traffic → Flash Surge → Post-Surge Low*) trên cùng phần cứng cho các biến thể:
+  4. **Thực nghiệm 3 — Chiến dịch k6 So sánh 4 Biến thể (Đóng góp nổi bật của KLTN):**
+     - Chạy cùng kịch bản flash sale (5.000 join / 1.000 lượt mua / 50 vé thật, 3 lượt độc lập) + kịch bản biến thiên tải 3 pha (*Low Traffic → Flash Surge → Post-Surge Low*) trên cùng phần cứng cho 4 biến thể:
        1. **`Disabled`** (Không phòng chờ — đập thẳng Booking API)
        2. **`RedisFifo`** (Phòng chờ tập trung Redis Lua FIFO — kiến trúc cũ của TixFlow)
        3. **`DistributedQpid` (Tĩnh)** (Phòng chờ phân tán QPID + SWIM + TAG với tham số tĩnh kiểu Koopmans)
@@ -277,7 +297,7 @@ Mỗi phase được thiết kế nhỏ gọn, độc lập kiểm chứng và c
 
 ---
 
-### DVWR-P9 — Hoàn thiện E2E, Live AI, Triển khai VPS & Hồ sơ KLTN Cuối kỳ
+### DVWR-P10 — Hoàn thiện E2E, Live AI, Triển khai VPS & Hồ sơ KLTN Cuối kỳ
 - **Mục tiêu:** Đóng toàn bộ các cổng bàn giao còn lại của dự án TixFlow trên nền kiến trúc DVWR mới.
 - **Đầu việc chi tiết:**
   1. Chạy nghiệm thu trình duyệt End-to-End (`AUTH-01..15`, `APP-02..28`) kèm luồng chờ DVWR thật trên desktop/mobile (gồm thử nghiệm reload trang và failover node).
@@ -297,8 +317,10 @@ tixflow-backend/
 │   ├── TixFlow.Application/WaitingRoom/   # Giữ IWaitingRoomStore, KendallTauFairness, WaitingRoomEstimates
 │   ├── TixFlow.Infrastructure/WaitingRoom/# Giữ RedisWaitingRoomStore (Baseline) + thêm DistributedWaitingRoomClient/Router
 │   └── TixFlow.Api/Modules/WaitingRoom/   # Interface API (/join, /status, /leave), Hold Gate & switch Engine (DistributedQpid | RedisFifo)
+├── benchmarks/
+│   └── rust-waitingroom/                  # [MỚI — DVWR-P8] Bản Rust tham chiếu (zegevlier/waitingroom) + Rust async load harness kiểm chứng nhanh DST & 3/8/16-node
 ├── tests/
 │   ├── TixFlow.WaitingRoom.SimTests/      # [MỚI — DVWR-P5] Deterministic Simulation Testing (1ms tick, 27 combinations, Kendall-Tau)
 │   └── TixFlow.Api.Tests/                 # Giữ toàn bộ 156+ test cũ + bổ sung multi-node DVWR integration tests
-└── docker-compose.dvwr.scale.yml          # [MỚI — DVWR-P8] Topology 3 / 8 / 16 Waiting Room Nodes + TixFlow API + k6
+└── docker-compose.dvwr.scale.yml          # [MỚI — DVWR-P9] Topology 3 / 8 / 16 Waiting Room Nodes + TixFlow API + k6
 ```

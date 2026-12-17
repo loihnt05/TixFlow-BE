@@ -1,6 +1,6 @@
 # Đặc tả đề xuất — AI dự báo tải và Điều tiết Lưu lượng cho Virtual Waiting Room
 
-Ngày đề xuất: 06/12/2026 · **Cập nhật định hướng DVWR (QPID + SWIM + TAG): 17/12/2026.** Thành phần này bổ sung cho admission thích ứng theo tín hiệu hiện tại ở [Phase 08](phase-8-adaptive-admission.md) và là mảnh ghép trọng tâm của **`DVWR-P7` / `DVWR-P8`** trong [lộ trình Distributed Virtual Waiting Room](distributed-waiting-room-roadmap.md); không dùng AI Booking Assistant để ra quyết định hạ tầng.
+Ngày đề xuất: 06/12/2026 · **Cập nhật định hướng DVWR (QPID + SWIM + TAG): 17/12/2026.** Thành phần này bổ sung cho admission thích ứng theo tín hiệu hiện tại ở [Phase 08](phase-8-adaptive-admission.md) và là mảnh ghép trọng tâm của **`DVWR-P7` / `DVWR-P9`** (kết hợp đối chứng Rust tại `DVWR-P8`) trong [lộ trình Distributed Virtual Waiting Room](distributed-waiting-room-roadmap.md); không dùng AI Booking Assistant để ra quyết định hạ tầng.
 
 ## Ý nghĩa của chức năng Điều tiết Lưu lượng được Kiểm soát bằng AI (Cao tải / Thấp tải)
 
