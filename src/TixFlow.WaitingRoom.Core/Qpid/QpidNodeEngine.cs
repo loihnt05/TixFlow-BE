@@ -17,6 +17,8 @@ public sealed class QpidNodeEngine
     private readonly INodeTransport _transport;
     private readonly Dictionary<TicketIdentifier, WaitingRoomTicket> _evictedTickets = new();
     private readonly Queue<QpidDeleteMinMessage> _pendingDeleteMins = new();
+    private readonly Dictionary<NodeId, ulong> _lastFindRootOutgoing = new();
+    private readonly Dictionary<NodeId, ulong> _lastFindRootIncoming = new();
 
     public QpidNodeEngine(NodeId selfId, ISimulationClock clock, INodeTransport transport)
     {
@@ -250,6 +252,12 @@ public sealed class QpidNodeEngine
             return;
         }
 
+        if (!_lastFindRootIncoming.TryGetValue(message.Sender, out var lastFindRoot)
+            || message.SequenceNumber > lastFindRoot)
+        {
+            _lastFindRootIncoming[message.Sender] = message.SequenceNumber;
+        }
+
         // Only update the sender's branch weight if this sequence number is strictly newer
         // (prevents an out-of-order FindRoot from overwriting a newer Update), while ALWAYS
         // honoring the root ownership transfer so the single root token is never lost.
@@ -283,16 +291,18 @@ public sealed class QpidNodeEngine
 
         if (Parent.Value != SelfId)
         {
-            // Non-FIFO protection: if a DeleteMin overtakes an in-flight FindRoot from our
-            // current parent, buffer it until FindRoot arrives rather than bouncing it back.
-            if (message.Sender != SelfId && Parent.Value == message.Sender)
+            // Non-FIFO overtake protection: if this DeleteMin requires a FindRoot sequence from
+            // message.Sender that has not yet been received, buffer it until that FindRoot arrives.
+            var seenFindRoot = _lastFindRootIncoming.TryGetValue(message.Sender, out var seen) ? seen : 0UL;
+            if (message.Sender != SelfId && message.RequiredSequence > seenFindRoot)
             {
                 _pendingDeleteMins.Enqueue(message);
                 return;
             }
 
             // Koopmans Sec. 4.3.1: forward toward root without returning any reply message.
-            _transport.Send(SelfId, Parent.Value, new QpidDeleteMinMessage(SelfId));
+            var requiredSeq = _lastFindRootOutgoing.TryGetValue(Parent.Value, out var outgoing) ? outgoing : 0UL;
+            _transport.Send(SelfId, Parent.Value, new QpidDeleteMinMessage(SelfId, requiredSeq));
             return;
         }
 
@@ -375,6 +385,7 @@ public sealed class QpidNodeEngine
         WeightTable.RecordSentWeight(targetNeighbor, branchWeightForTarget);
 
         var seq = SequenceTracker.NextOutgoing(targetNeighbor);
+        _lastFindRootOutgoing[targetNeighbor] = seq;
         _transport.Send(
             SelfId,
             targetNeighbor,

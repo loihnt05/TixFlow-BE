@@ -29,5 +29,8 @@ public sealed record QpidFindRootMessage(
 /// Dequeue request forwarded along QPID parent pointers to the current root (Koopmans 2024, Sec. 4.3.1).
 /// Unlike traditional QPID, no return message is sent back to the initiator because eviction
 /// is recorded locally at the root holding the dequeued ticket.
+/// <see cref="RequiredSequence"/> carries the sender's last outgoing sequence number to the target
+/// so the receiver can distinguish a non-FIFO overtake of an in-flight <c>findRoot</c> from a
+/// sequential burst arriving after the receiver already transferred rootship.
 /// </summary>
-public sealed record QpidDeleteMinMessage(NodeId Sender) : INodeMessage;
+public sealed record QpidDeleteMinMessage(NodeId Sender, ulong RequiredSequence = 0UL) : INodeMessage;
