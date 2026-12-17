@@ -113,3 +113,19 @@ Mỗi phase được thiết kế nhỏ gọn, độc lập kiểm chứng và c
 
 ---
 
+## 4. Đặc tả Chi tiết Từng Phase
+
+### DVWR-P1 — Đặc tả Lõi, Abstraction Xác định & Cấu trúc `Ticket` / `Pass`
+- **Mục tiêu:** Tạo thư viện lõi **`TixFlow.WaitingRoom.Core`** hoàn toàn thuần túy (*pure deterministic core*), không gọi trực tiếp `DateTime.UtcNow`, `Random.Shared` hay `HttpClient` để cùng một mã nguồn vừa chạy được trên **Deterministic Simulation (DVWR-P5)** vừa chạy được trên **HTTP Node thật (DVWR-P6)**.
+- **Đầu việc chi tiết:**
+  1. Định nghĩa các abstraction xác định: `ISimulationClock` (mili-giây đơn điệu), `IDeterministicRandom`, `INodeMessageBus` / `INodeTransport`, `NodeId`, `EventSessionId`.
+  2. Định nghĩa khóa trọng số hàng đợi **`QueueWeight(long JoinTimeMs, Guid TicketId, NodeId NodeId)`** so sánh theo thứ tự từ điển (1. `JoinTimeMs` nhỏ hơn ưu tiên trước → 2. `TicketId` ngẫu nhiên phân định hòa đồng nhất → 3. `NodeId` đảm bảo re-join không trùng bản ghi trong QPID).
+  3. Định nghĩa cấu trúc **`Ticket`** (đối chiếu Phụ lục A.1.1 + ngữ cảnh TixFlow):
+     - `Identifier (Guid)`, `EventSessionId (Guid)`, `Subject (string)`, `JoinTimeMs (long)`, `NextRefreshTimeMs (long)`, `ExpiryTimeMs (long)`, `NodeId`, `PreviousPositionEstimate (int?)`, `EvictionTimeMs (long?)`.
+  4. Định nghĩa cấu trúc **`Pass`** (đối chiếu Phụ lục A.1.2 + ngữ cảnh TixFlow):
+     - `Identifier (Guid)`, `EventSessionId (Guid)`, `Subject (string)`, `NodeId`, `QueueJoinTimeMs (long)`, `PassCreationTimeMs (long)`, `ExpiryTimeMs (long)`, `EvictionTimeMs (long)`.
+  5. Cài đặt lớp ký và xác minh mật mã `ITokenSigner` (HMAC-SHA256 / Ed25519 với key rotation ID) để mọi node trong cụm đều xác minh được `Ticket`/`Pass` do node khác cấp mà không cần hỏi DB hay Redis.
+- **Tiêu chí nghiệm thu:** Build sạch; unit test kiểm tra 100% tính toàn vẹn chữ ký, từ chối sửa đổi trường (`join_time`, `subject`, `event_session_id`), từ chối hết hạn, và thứ tự toàn phần của `QueueWeight`.
+
+---
+
