@@ -36,3 +36,18 @@
 └─────────────────────────────────────────┘   └─────────────────────────────┘
 ```
 
+### 1.2. Bảng đối chiếu chuyển đổi từ Kiến trúc cũ sang Kiến trúc DVWR mới
+
+| Khía cạnh | Kiến trúc cũ (`RedisFifo` — giữ làm Baseline) | Kiến trúc mới (`DistributedQpid` — Mục tiêu chính) |
+|---|---|---|
+| **Cấu trúc hàng đợi** | 1 Redis Sorted Set dùng chung (`INCR` + Lua) | **QPID** phân tán trên cây khung có gốc (*rooted spanning tree*); mỗi node giữ local priority queue trong RAM (*item locality*, không giới hạn bởi RAM 1 node) |
+| **Điểm lỗi đơn (SPOF)** | Redis là điểm điều phối tập trung (lỗi Redis → fail-closed `503`) | **Không có SPOF** ở tầng hàng chờ: bất kỳ node nào sập (miễn còn $\ge 1$ node sống), SWIM phát hiện, cây khung tự nối lại và client tự re-queue giữ nguyên vị trí bằng `Ticket` đã ký |
+| **Trọng số & Thứ tự công bằng** | `sequence` tăng đơn điệu trên Redis ($\tau_{\text{server}} = 0$) | Bộ ba **`(join_time, ticket_id, node_id)`**; Relaxed FIFO với mục tiêu **Normalized Kendall-Tau $\tau \le 0{,}005$** |
+| **Định danh & Bảo mật phiên** | `queueId` trên Redis + `AdmissionToken` (DataProtection) | **`Ticket`** (khi chờ) & **`Pass`** (khi đã xả) ký mật mã (HMAC-SHA256 / Ed25519 dùng khóa chung của cụm); client gửi lại `Ticket` mỗi nhịp `CheckIn` và nhận `Ticket` mới |
+| **Cơ chế xả hàng (Eviction)** | `WaitingRoomController` trên các API replica chạy Lua `GrantNext` theo ngân sách Redis | **TAG Tree Aggregation** kích hoạt đồng thời theo chu kỳ, chỉ chạy tại **QPID Root** (0 hoặc 1 root); đếm tổng `(active_passes, waiting_tickets)` và gọi `deleteMin` đúng `min(waiting, desired - active)` lần |
+| **Phát hiện lỗi & Scale cụm** | API replica stateless, phụ thuộc Redis cố định | **Simplified SWIM** (Round-Robin Probe Target Selection, direct broadcast) + **Dynamic Spanning Tree Membership** thêm/xóa node trực tuyến không cần dừng hàng chờ |
+| **Kiểm chứng hệ thống** | Testcontainers + k6 trên 3 API replica | 2 tầng chuẩn học thuật: **(1) Deterministic Simulation Testing (DST)** 1ms-tick trên 27 tổ hợp × 1.000 lượt lặp + **(2) Live Multi-Node Testing** (3 / 8 / 16 node) + **3-way k6 Benchmark** |
+| **Tích hợp đặc thù TixFlow** | Gắn chặt `eventSessionId`, Hold TTL 10 phút, Adaptive Phase 08 & AI Phase 09A | **Kế thừa & nâng tầm:** phân vùng cụm theo `eventSessionId`, ánh xạ `Pass` sang Hold Gate + `Idempotency-Key`, giữ Hold TTL cố định 10 phút, và tích hợp **Bộ điều tiết lưu lượng kiểm soát bằng AI** tự động nhận diện chế độ **Lưu lượng cao / Lưu lượng thấp** để đóng/mở *Fast-path User Slots*, co giãn `desired_user_count` của TAG và điều chỉnh nhịp `next_refresh_time` |
+
+---
+
