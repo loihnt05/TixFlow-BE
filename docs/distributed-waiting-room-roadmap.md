@@ -95,3 +95,21 @@ Theo Koopmans (2024, Mục 2.2 & 2.3):
 
 ---
 
+## 3. Kế hoạch Chia Giai đoạn Chi tiết (DVWR Phase 1 → Phase 9)
+
+Mỗi phase được thiết kế nhỏ gọn, độc lập kiểm chứng và có **Cổng nghiệm thu (Exit Gate)** rõ ràng trước khi chuyển bước.
+
+| Mã Phase | Tên giai đoạn | Phạm vi đối chiếu Koopmans (2024) & TixFlow | Dự án / Module chạm tới | Điều kiện đóng Phase (Exit Gate) |
+|---|---|---|---|---|
+| **DVWR-P1** | Đặc tả lõi, Khung xác định & `Ticket`/`Pass` mật mã | Ch. 2, Mục 4.1–4.2, Phụ lục A.1 | `src/TixFlow.WaitingRoom.Core` *(mới)* | Unit test pass 100% cho `QueueWeight`, ký/xác minh/chống giả mạo `Ticket` & `Pass`, hợp đồng giao thức |
+| **DVWR-P2** | Lõi Hàng đợi Ưu tiên Phân tán **QPID** (có tối ưu & Non-FIFO) | Ch. 3, Mục 4.3, 4.4 | `TixFlow.WaitingRoom.Core/Qpid` | Hand-made tests pass: $\le 1$ root, bất biến QPID (Eq. 1), bỏ return `deleteMin`, bộ đếm non-FIFO |
+| **DVWR-P3** | Cơ chế Xả hàng Phân tán bằng **TAG Aggregation** | Mục 4.5, 5.2 | `TixFlow.WaitingRoom.Core/Eviction` | Test xác minh chỉ Root chạy TAG, đếm cộng dồn đúng khi 2 aggregation chồng lấn, xả đúng `min(queue, desired - active)`, dọn hết hạn |
+| **DVWR-P4** | Phát hiện lỗi **SWIM** rút gọn & **Dynamic Spanning Tree Membership** | Mục 4.6, 4.7, 5.1 | `TixFlow.WaitingRoom.Core/Membership` | Test xác minh 3 bất biến Membership khi thêm/xóa node, tái tạo cây xác định khi xung đột cùng `iteration_number` |
+| **DVWR-P5** | **Deterministic Simulation Testing (DST)** & Đo **Kendall-Tau** | Mục 6.1, 9.4, Phụ lục A.2 | `tests/TixFlow.WaitingRoom.SimTests` *(mới)* | Chạy đạt 27 tổ hợp (100/500/2.500 user × 0/1/5 node churn × Target 20/100/INF), $\tau \le 0{,}005$, 0 lỗi bất biến + kịch bản dropout/interlacing |
+| **DVWR-P6** | **Node Runtime HTTP**, **Interface Router** & Tích hợp TixFlow | Mục 4.1, 4.2 + TixFlow Booking/UI | `src/TixFlow.WaitingRoom.Node` *(mới)*, `TixFlow.Api`, `tixflow-frontend` | Cụm 3 node sống chạy cùng `TixFlow.Api` + PostgreSQL: sticky routing, kill 1 node giữa chừng client tự re-queue đúng thứ tự, Hold Gate & `oversold=0` |
+| **DVWR-P7** | Cải tiến Production (**Future Work Ch. 9** + **Điều tiết lưu lượng bằng AI cao/thấp**) | Mục 9.1, 9.2 + Phase 08/09A (`ai-predictive-admission-spec.md`) | `Core`, `Node`, `TixFlow.Api`, `tixflow-frontend` | (7A) Ước lượng vị trí & ETA qua TAG; (7B) Fast-path User Slots khi tải thấp; (7C) Bộ điều khiển AI phân biệt **lưu lượng cao / thấp** điều chỉnh `fastPathSlots`, `desired_user_count` & `next_refresh_time` theo `Shadow → Advisory → BoundedAuto` có fallback an toàn |
+| **DVWR-P8** | **Live Multi-Node Testing (3/8/16 node)** & **So sánh 3 chiều k6** | Mục 6.2 + TixFlow Phase 09/10 | `docker-compose.dvwr*.yml`, `load/`, `scripts/` | Đo tải 5.000 user trên 3/8/16 node; diễn tập chaos kill node; báo cáo so sánh 3 chiều `Disabled` vs `RedisFifo` vs `DistributedQpid` |
+| **DVWR-P9** | **Nghiệm thu E2E, Live AI, Triển khai VPS & Bàn giao KLTN** | TixFlow Phase 04/05, 10, 11, 12 | Toàn stack + `docs/release/` | Đóng E2E browser, chấm 20 case AI thật, deploy cụm DVWR + TixFlow lên VPS HTTPS, diễn tập restore, video demo 8–12 phút & báo cáo 6 chương |
+
+---
+
