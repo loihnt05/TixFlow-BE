@@ -394,8 +394,8 @@ public sealed class QpidNodeEngine
         var count = _pendingDeleteMins.Count;
         for (var i = 0; i < count; i++)
         {
-            var pending = _pendingDeleteMins.Dequeue();
-            HandleDeleteMin(pending);
+            _ = _pendingDeleteMins.Dequeue();
+            HandleDeleteMin(new QpidDeleteMinMessage(SelfId));
         }
     }
 }
