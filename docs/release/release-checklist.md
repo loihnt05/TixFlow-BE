@@ -20,6 +20,6 @@
 | G4 — Phục hồi | Restore DB + QR/assistant keys trên stack cách ly; login và đọc vé cũ đạt | thời gian toàn quy trình, tuổi backup, smoke; không gọi fixture 1,281 s là RTO |
 | G5 — Bản phát hành | Review diff hai repo, commit sạch; CI pass; image digest đã publish khớp source; pin migration/seed | cặp SHA backend/frontend, digest API/Worker/frontend, migration checksums |
 | G6 — Bàn giao | Người khác chạy trên máy sạch; walkthrough 8–12 phút và video ứng dụng thật | OS/runtime, lệnh, kết quả, video có ngày/version; che thông tin nhạy cảm |
-| G7 — Hồ sơ trường | Bổ sung thông tin sinh viên/giảng viên, mẫu trường, trích dẫn học thuật và duyệt nội dung | báo cáo theo mẫu được người viết duyệt; bản thảo hiện tại chưa thay bản nộp |
+| G7 — Hồ sơ trường | Đã hoàn tất tổng quan học thuật, đặc tả hình thức & 12 tài liệu tham khảo chuẩn (14/12); còn điền thông tin sinh viên/giảng viên, định dạng mẫu trường và duyệt nội dung | [related-work-and-bibliography.md](../related-work-and-bibliography.md), [virtual-waiting-room-formal-spec-and-analysis.md](../virtual-waiting-room-formal-spec-and-analysis.md), báo cáo theo mẫu trường |
 
 Chỉ đánh dấu gate khi có đường dẫn evidence, ngày thực hiện và người kiểm tra. G3/G4 được hoãn theo yêu cầu chỉ setup VPS; không coi thời gian chờ hoặc đã có script là nghiệm thu đạt. Không tự commit/tag các thay đổi hiện tại trong quá trình đóng gói review.

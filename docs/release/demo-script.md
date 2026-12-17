@@ -45,3 +45,9 @@ Quay bản 8–12 phút theo lịch trên, hiển thị version/ngày ở đầu
 - **Tối ưu nhanh hơn bao nhiêu?** Trả lời theo từng workload và số lần lặp; đưa cả p95/p99 xấu đi trong HTTP, không dùng số TestServer làm SLA.
 - **AI có tự thanh toán không?** Không có tool đó; giữ vé cũng cần confirmation rồi Booking kiểm tra lại.
 - **Đã sẵn sàng production chưa?** Setup đã có; nghiệm thu VPS/restore/browser và các gate release vẫn mở.
+
+### Câu hỏi dự kiến bổ sung về Virtual Waiting Room & Học thuật (14/12/2026)
+
+- **Tính công bằng của Waiting Room được đo như thế nào?** Sử dụng khoảng cách **Kendall-Tau chuẩn hóa** ($\tau$) theo Koopmans (2024) và Kendall (1938). Ở tầng Redis Lua (`INCR` + Sorted Set), thứ tự cấp grant đạt $\tau_{\text{server}} = 0$ (Strict FIFO); xem [đặc tả hình thức](../virtual-waiting-room-formal-spec-and-analysis.md).
+- **TixFlow khác gì Cloudflare Waiting Room hay QPID (Koopmans 2024)?** Cloudflare gom bucket 1 phút (tối ưu thông lượng toàn cầu nhưng ngẫu nhiên trong bucket bán-xả); QPID tối ưu không-SPOF in-memory nhưng tách rời tồn kho và tham số tĩnh; TixFlow tối ưu bài toán *self-hosted ticketing*, gắn chặt Active Session Lease + Adaptive Admission với PostgreSQL ACID (`oversold = 0`). Xem [related-work-and-bibliography.md](../related-work-and-bibliography.md).
+- **Nếu Redis sập giữa đợt mở bán thì sao?** Hold Gate áp dụng nguyên tắc **fail-closed** trả `503 WAITING_ROOM_UNAVAILABLE` + `Retry-After` (không mở đường tắt đánh sập PostgreSQL). Khi Redis hồi phục, `PolicyLeaseReconciler` dựng lại các slot đang active từ `holds.admission_queue_id` trong PostgreSQL trước khi cấp lượt mới.

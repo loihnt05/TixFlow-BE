@@ -34,3 +34,8 @@ Phase 12 có bảy nhóm kiểm tra migration/restore/restart trên fixture Post
 ## Còn mở
 
 Chưa đóng các gate soak, đánh giá AI/provider thật, browser/VPS, tái tạo trên máy sạch bởi người khác, video thao tác thực tế và chốt commit/image digest. Các tài liệu bàn giao phân biệt bằng chứng đã đo với checklist chưa thực hiện. Không dùng số liệu cũ để tuyên bố hệ thống hiện tại đạt 10.000 người dùng đồng thời hoặc SLA production.
+
+## Bổ sung học thuật và tài liệu kỹ thuật ngày 14/12/2026
+
+- Hoàn thiện [đặc tả hình thức, Kendall-Tau và phân tích tính đúng đắn Waiting Room](virtual-waiting-room-formal-spec-and-analysis.md) và [tổng quan nghiên cứu học thuật & danh mục 12 tài liệu tham khảo chuẩn](related-work-and-bibliography.md) đối chiếu từ luận văn *Distributed Virtual Waiting Room* (Koopmans, 2024).
+- Cập nhật đồng bộ [thesis-report.md](release/thesis-report.md), [diagrams.md](release/diagrams.md), [api-guide.md](release/api-guide.md) và [virtual-waiting-room-tixflow.md](virtual-waiting-room-tixflow.md) với kết quả tháng 12/2026 mà không làm thay đổi các artifact đã đóng băng hash của gói review 25/10.

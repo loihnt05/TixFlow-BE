@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
@@ -6,7 +7,8 @@ using TixFlow.Domain.Identity;
 
 namespace TixFlow.Api.Authentication;
 
-public sealed class LocalUserMiddleware(RequestDelegate next)
+public sealed class LocalUserMiddleware(RequestDelegate next, IConfiguration configuration,
+    ILogger<LocalUserMiddleware> logger)
 {
     public static readonly object UserKey = new();
     public static readonly object ProfileKey = new();
@@ -31,7 +33,33 @@ public sealed class LocalUserMiddleware(RequestDelegate next)
             }
             try
             {
-                User user = await synchronizer.SynchronizeAsync(profile, context.RequestAborted);
+                bool measure = configuration.GetValue<bool>("WaitingRoom:DiagnosticsEnabled")
+                    && (context.Request.Path.StartsWithSegments("/api/v1/waiting-room")
+                        || context.Request.Path.StartsWithSegments("/api/v1/holds"));
+                Stopwatch? timer = measure ? Stopwatch.StartNew() : null;
+                WaitingRoomIdentityCache? identityCache =
+                    context.RequestServices.GetService<WaitingRoomIdentityCache>();
+                bool allowStatusCache = HttpMethods.IsGet(context.Request.Method)
+                    && context.Request.Path.StartsWithSegments("/api/v1/waiting-room/status");
+
+                User user;
+                if (allowStatusCache && identityCache is not null
+                    && identityCache.TryGetActive(profile, out User cachedUser))
+                {
+                    user = cachedUser;
+                }
+                else
+                {
+                    user = await synchronizer.SynchronizeAsync(profile, context.RequestAborted);
+                    if (user.Status == UserStatus.Active)
+                        identityCache?.RememberActive(user);
+                    else
+                        identityCache?.Invalidate(profile.Subject);
+                }
+
+                if (timer is not null)
+                    logger.LogInformation("WaitingRoomTiming identity {Path} {ElapsedMs}",
+                        context.Request.Path.Value, timer.Elapsed.TotalMilliseconds);
                 if (user.Status != UserStatus.Active)
                 {
                     context.Response.StatusCode = StatusCodes.Status403Forbidden;
