@@ -211,3 +211,28 @@ Mỗi phase được thiết kế nhỏ gọn, độc lập kiểm chứng và c
 
 ---
 
+### DVWR-P6 — Node Runtime (`TixFlow.WaitingRoom.Node`), Interface Layer & Tích hợp TixFlow
+- **Mục tiêu:** Đưa lõi `TixFlow.WaitingRoom.Core` ra chạy thực tế thành các tiến trình độc lập giao tiếp qua HTTP và kết nối liền mạch với TixFlow API, PostgreSQL và Next.js Frontend.
+- **Đầu việc chi tiết:**
+  1. **Xây dựng `src/TixFlow.WaitingRoom.Node` (.NET 8 Minimal API / Kestrel):**
+     - Quản lý cấu hình `NodeId`, `ListenUrl`, `BootstrapPeerUrl` (để node mới tự gọi xin gia nhập cụm theo Mục 4.4), và khóa ký mật mã dùng chung.
+     - Hỗ trợ đa suất diễn (**per-`eventSessionId` waiting room instances** độc lập trong cùng cụm node) đồng bộ policy từ PostgreSQL hoặc qua quản trị API.
+     - Nhóm endpoint nội cụm (*Internal Cluster API*, bảo vệ bằng shared cluster secret / mTLS): `/internal/qpid/update`, `/internal/qpid/find-root`, `/internal/qpid/delete-min`, `/internal/tag/aggregate`, `/internal/swim/ping`, `/internal/membership/join`, `/internal/membership/tree-update`.
+     - Nhóm endpoint phục vụ Interface (*Client Protocol API*): `/cluster/join`, `/cluster/checkin`, `/cluster/leave`, `/cluster/pass/refresh`, `/cluster/pass/release`, `/cluster/status` (giám sát cây khung, Root hiện tại, độ sâu hàng cục bộ).
+  2. **Cập nhật Interface Layer trong `TixFlow.Api`:**
+     - Thêm cấu hình **`WaitingRoom:Engine`** (`DistributedQpid` | `RedisFifo`) giúp chuyển đổi sạch giữa 2 kiến trúc để kiểm thử và đối chứng.
+     - Cài đặt **`DistributedWaitingRoomRouter`** (hiện thực `IWaitingRoomStore` hoặc dịch vụ biên chuyên biệt):
+       - `POST /api/v1/waiting-room/join`: xác thực JWT `Customer` + kiểm tra quota chống lạm dụng / Turnstile → chọn **node ngẫu nhiên** còn sống → trả `Ticket` đã ký cùng `pollAfterMs`, `positionEstimate`, `estimatedWaitSeconds`.
+       - `GET /api/v1/waiting-room/status` (Check-in): đọc `Ticket` đã ký (qua header `X-Waiting-Room-Ticket` hoặc body/cookie) → định tuyến dính (*sticky routing*) tới đúng `ticket.node_id`; nếu node đó timeout/lỗi kết nối → tự động chọn 1 node ngẫu nhiên khác để **re-queue minh bạch theo `join_time`** mà không mất vị trí FIFO!
+       - `POST /api/v1/waiting-room/leave` (hoặc tự động cấp khi `CheckIn` thấy đã `Evicted`): đổi `Ticket` đã xả lấy **`Pass`** ký mật mã (`X-Admission-Token`).
+     - **Cầu nối Hold Gate (`POST /api/v1/holds` & AI `/confirm-hold`):**
+       - Xác minh chữ ký `Pass`, đối chiếu `subject == jwtSub`, `eventSessionId`, hạn dùng và ràng buộc 1-1 với `(Idempotency-Key, requestHash)`.
+       - Khi Hold commit thành công trên PostgreSQL (TTL cố định 10 phút), liên kết `Pass` với `HoldId` (không tự gia hạn Hold khi heartbeat để giữ nguyên quy tắc chống chiếm tồn kho vô hạn của TixFlow); khi Hold kết thúc (Paid / Cancelled / Expired), thông báo giải phóng `Pass` về cụm node để TAG lập tức mở slot cho người tiếp theo.
+       - PostgreSQL ACID tiếp tục là lớp chốt chặn cuối cùng bảo chứng **`oversold = 0`**.
+  3. **Cập nhật `tixflow-frontend`:**
+     - Lưu trữ và xoay vòng `Ticket` mới nhất sau mỗi nhịp `CheckIn` (kèm giữ `previous_position_estimate` trong `sessionStorage` để vị trí hiển thị không bao giờ nhảy ngược lên).
+     - Khi nhận tín hiệu đã xả hàng, tự động gọi `Leave` nhận `Pass` và gắn vào luồng tạo Hold / Checkout / AI Assistant.
+- **Tiêu chí nghiệm thu:** Bộ test tích hợp cụm 3 process `TixFlow.WaitingRoom.Node` + `TixFlow.Api` + PostgreSQL chứng minh: (1) phân tải `Join` đều qua 3 node; (2) tắt nóng 1 node giữa lúc khách đang chờ → SWIM phát hiện, cây khung nối lại, khách chuyển sang node mới vẫn giữ đúng thứ tự FIFO theo `join_time`; (3) gửi `Pass` giả mạo hoặc vượt cổng Hold bị từ chối; (4) tranh vé cuối với 100 khách qua cổng → `oversold = 0`.
+
+---
+
