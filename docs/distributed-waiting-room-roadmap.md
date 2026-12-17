@@ -277,3 +277,13 @@ Mỗi phase được thiết kế nhỏ gọn, độc lập kiểm chứng và c
 
 ---
 
+### DVWR-P9 — Hoàn thiện E2E, Live AI, Triển khai VPS & Hồ sơ KLTN Cuối kỳ
+- **Mục tiêu:** Đóng toàn bộ các cổng bàn giao còn lại của dự án TixFlow trên nền kiến trúc DVWR mới.
+- **Đầu việc chi tiết:**
+  1. Chạy nghiệm thu trình duyệt End-to-End (`AUTH-01..15`, `APP-02..28`) kèm luồng chờ DVWR thật trên desktop/mobile (gồm thử nghiệm reload trang và failover node).
+  2. Chạy đánh giá **AI Booking Assistant** với `OPENAI_API_KEY` thật trên 20 kịch bản (`phase11-cases.json`) và chấm điểm semantic/tool/latency/cost.
+  3. Triển khai toàn bộ stack (cụm 3–5 node `TixFlow.WaitingRoom.Node` + `TixFlow.Api` + `Worker` + `Frontend` + PostgreSQL + RabbitMQ + Keycloak + Nginx TLS + Prometheus/Grafana) lên **VPS thật**; bổ sung dashboard Grafana cho DVWR (QPID tree iteration, Root NodeId, số hop trung bình, SWIM ping RTT, TAG aggregation duration, Kendall-Tau, active passes) và diễn tập Backup/Restore đo RTO/RPO.
+  4. Cập nhật cuốn **Báo cáo KLTN 6 chương**, xuất `openapi.json` cuối cùng, quay **video demo 8–12 phút** (trình diễn trực tiếp kịch bản kill 1 node Waiting Room giữa lúc xếp hàng mua vé mà hệ thống vẫn tự phục hồi công bằng và không oversell), và chốt slide bảo vệ.
+
+---
+
