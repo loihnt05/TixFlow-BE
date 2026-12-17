@@ -64,3 +64,19 @@ TixFlow khắc phục đồng thời cả hai điểm nghẽn này bằng **Lớ
 2. **Tối ưu kép giữa *Bảo vệ hệ thống* (khi tải cao) và *Trải nghiệm mượt mà* (khi tải thấp):** Tránh hai cực đoan phổ biến của phòng chờ tĩnh — hoặc mở quá rộng gây sập DB lúc cao điểm, hoặc đóng quá chặt/bắt xếp hàng oan lúc thấp điểm làm tăng tỷ lệ khách bỏ mua (*abandonment rate*).
 3. **An toàn có biên (*Deterministically Bounded AI*) — không hy sinh tính đúng:** AI **không bao giờ** tự ý thao tác trực tiếp vào QPID, không tự tăng vượt ngưỡng an toàn cứng của hệ thống, không phá vỡ công bằng FIFO ($\tau \le 0{,}005$) và không can thiệp bất biến `oversold = 0` trên PostgreSQL.
 
+### B. Cơ chế điều chỉnh hai chiều theo Trạng thái Lưu lượng
+
+| Trạng thái AI phát hiện / dự báo | Dấu hiệu đầu vào | Hành động điều chỉnh lên cụm DVWR (QPID + TAG) | Tác dụng thực tế |
+|---|---|---|---|
+| **1. Lưu lượng CAO / Sắp đột biến** (*High-Traffic / Predicted Surge*) | Dự báo `predictedJoinsPerSecond` / `predictedHoldRps` (1–5 phút) vượt ngưỡng cảnh báo trong 2 cửa sổ liên tiếp, hoặc hàng chờ tăng nhanh, hoặc sắp tới giờ mở bán cao điểm | - **Tắt ngay `fastPathSlots` (`= 0`):** Kích hoạt xếp hàng QPID chủ động *trước khi* bão request chạm Booking API.<br>- **Co hẹp chủ động `desired_user_count` / tốc độ xả TAG:** Hạ dần trong biên an toàn (ví dụ giảm tối đa 20% ở `BoundedAuto`, hoặc về mức bảo vệ khi DB suy giảm) để làm phẳng đỉnh tải (*peak shaving*).<br>- **Giãn nhịp `next_refresh_time`:** Tăng nhẹ chu kỳ `CheckIn` (kèm jitter) để chặn bão polling (*polling storm*) trên các node DVWR.<br>- **Phát cảnh báo vận hành sớm:** Gợi ý scale thêm node DVWR (thêm node trực tuyến qua Dynamic Spanning Tree Membership). | Ngăn sập DB/lock contention, giữ Hold p95/p99 ổn định, bảo vệ toàn bộ người đang ở bước checkout/payment. |
+| **2. Lưu lượng BÌNH THƯỜNG** (*Steady / Normal Queue*) | Tải thực đo và dự báo nằm trong vùng ổn định; hệ thống `Healthy` | - Duy trì `desired_user_count` và `evict_rate` ở mức tối ưu theo sức chịu tải thực tế của Booking API.<br>- Giữ nhịp `CheckIn` chuẩn và cập nhật ETA ổn định. | Tối đa hóa thông lượng bán vé trong khi vẫn giữ $\tau \le 0{,}005$ và không gây dao động (*oscillation*). |
+| **3. Lưu lượng THẤP / Đang rút sau cao điểm** (*Low-Traffic / Post-Surge Recovery*) | Dự báo 1–15 phút duy trì dưới ngưỡng thấp ổn định, không có dấu hiệu đợt sóng mới **VÀ** hệ thống xác nhận `Healthy` liên tiếp qua ngưỡng *hysteresis* | - **Giai đoạn đang còn người chờ (xả nhanh có kiểm soát):** Nâng dần `desired_user_count` / tốc độ xả TAG từng bước nhỏ (tối đa +10%/cửa sổ sau 3 cửa sổ `Healthy`) để nhanh chóng xả cạn hàng chờ.<br>- **Giai đoạn hàng chờ đã rỗng:** Cấp phát **`fastPathSlots > 0`** về các node DVWR → khách mới nhận ngay `Pass` đi thẳng vào mua vé (*frictionless bypass*, giải quyết Koopmans Mục 9.2).<br>- **Tối ưu tài nguyên:** Báo trạng thái an toàn để thu gọn bớt node dư thừa qua Dynamic Membership. | Xóa bỏ ma sát chờ vô ích lúc vắng khách, giảm mạnh thời gian chờ sau đỉnh bán vé và tối ưu chi phí hạ tầng. |
+
+### C. Hàng rào an toàn bắt buộc (*Safety Guardrails*)
+- **Công thức giới hạn cứng:**
+  $$\text{effectiveTarget} = \min\!\big(\text{clamp}(\text{AI\_Target},\, C_{\min},\, C_{\max}),\; \text{deterministicSafeTarget}\big)$$
+- **Quy tắc nhường quyền ưu tiên:** Tín hiệu sức khỏe tức thời (`Stopped` / `Degraded` từ Hold p95, 5xx, DB probe, Worker/outbox) luôn có quyền phủ quyết AI; nếu model AI lỗi, timeout, `confidence`/`dataQuality` thấp hoặc dự báo quá hạn (`Stale`), cụm tự động **fallback** tức thì về bộ điều khiển thích ứng xác định.
+- **Lộ trình bật an toàn 3 cấp:** `Shadow` (chỉ dự báo, ghi log & đánh giá MAE/WAPE) → `Advisory` (đề xuất cho Operator/Admin duyệt kèm `reasonCodes`) → `BoundedAuto` (tự động điều chỉnh trong biên khóa cứng trên danh sách canary, có kill switch tức thì; mặc định tắt cho tới khi qua đối chứng thực nghiệm ở `DVWR-P8`).
+
+---
+
