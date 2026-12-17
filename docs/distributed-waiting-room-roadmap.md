@@ -129,3 +129,21 @@ Mỗi phase được thiết kế nhỏ gọn, độc lập kiểm chứng và c
 
 ---
 
+### DVWR-P2 — Lõi Hàng đợi Ưu tiên Phân tán QPID (Modified QPID)
+- **Mục tiêu:** Hiện thực thuật toán **QPID** (Bajpai et al., 2008) kèm toàn bộ cải tiến trong Koopmans (2024, Mục 3.3, 4.3, 4.4).
+- **Đầu việc chi tiết:**
+  1. **Local Priority Queue:** Mỗi node quản lý hàng đợi ưu tiên cục bộ (Min-Heap / SortedSet theo `QueueWeight`) + bảng tra cứu nhanh theo `Ticket.Identifier` để phục vụ `CheckIn`, `Abandon` và dọn hết hạn. Phần tử **không bao giờ di chuyển** sang node khác trừ khi node chết và client re-queue.
+  2. **Trạng thái QPID tại mỗi node:**
+     - `ParentNodeId` (`NodeId?` — trỏ về chính nó nếu là Root, trỏ tới 1 hàng xóm trên cây khung, hoặc `null` trong lúc chuyển trạng thái).
+     - `WeightTable`: bảng `Dictionary<NodeId, QueueWeight?>` gồm entry của chính node (trọng số nhỏ nhất trong local queue, `null` nếu rỗng) và của từng hàng xóm trực tiếp trên cây khung (trọng số nhỏ nhất của nhánh đó).
+     - `LastSentWeights`: theo dõi trọng số gần nhất đã gửi cho từng hàng xóm để hỗ trợ *lazy updating*.
+  3. **Các phép toán QPID & Cải tiến Koopmans (Mục 4.3):**
+     - `Insert(ticket)`: chèn vào local queue; nếu phần tử đầu local queue thay đổi, kích hoạt `Update`.
+     - `DeleteMin()`: nếu không phải Root thì chuyển tiếp lên `Parent`; tại Root, lấy phần tử nhỏ nhất ra khỏi local queue, chuyển sang danh sách `EvictedTickets`, sau đó kích hoạt `FindRoot` để căn chỉnh lại con trỏ. **Bỏ thông điệp trả về** cho node khởi phát `DeleteMin` (Mục 4.3.1).
+     - `Update(from, weight, seq)` & `FindRoot(from, weight, seq, timestamp)`: cập nhật bảng trọng số và tái định tuyến Root.
+     - **Non-FIFO Channel Workaround (Mục 4.3.2):** Mỗi node giữ `OutgoingSeq[peerId]` và `IncomingSeq[peerId]`; mỗi khi gửi `Update` hoặc `FindRoot`, tăng bộ đếm và đính kèm; bên nhận bỏ qua mọi thông điệp có `seq < IncomingSeq[sender]`.
+  4. **Khởi tạo mạng (Mục 4.4):** Node khởi đầu tự đặt trọng số ban đầu và `Parent = self`; các node tham gia sau đi qua quy trình Membership Change ở DVWR-P4.
+- **Tiêu chí nghiệm thu:** Bộ test thủ công (*hand-made tests*) xác minh trên mạng 1, 3, 5, 8 node: đúng thứ tự ưu tiên toàn cục, luôn có tối đa 1 Root, giữ đúng bất biến bảng trọng số QPID (Eq. 1), và không hỏng trạng thái khi cố tình đảo ngược thứ tự gửi thông điệp `Update`/`FindRoot`.
+
+---
+
