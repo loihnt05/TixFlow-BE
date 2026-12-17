@@ -1,6 +1,20 @@
-# Đặc tả đề xuất — AI dự báo tải cho Virtual Waiting Room
+# Đặc tả đề xuất — AI dự báo tải và Điều tiết Lưu lượng cho Virtual Waiting Room
 
-Ngày đề xuất: 06/12/2026. **Trạng thái: kế hoạch, chưa triển khai hoặc nghiệm thu.** Thành phần này bổ sung cho admission thích ứng theo tín hiệu hiện tại ở [Phase 08](phase-8-adaptive-admission.md); không dùng AI Booking Assistant để ra quyết định hạ tầng.
+Ngày đề xuất: 06/12/2026 · **Cập nhật định hướng DVWR (QPID + SWIM + TAG): 17/12/2026.** Thành phần này bổ sung cho admission thích ứng theo tín hiệu hiện tại ở [Phase 08](phase-8-adaptive-admission.md) và là mảnh ghép trọng tâm của **`DVWR-P7` / `DVWR-P8`** trong [lộ trình Distributed Virtual Waiting Room](distributed-waiting-room-roadmap.md); không dùng AI Booking Assistant để ra quyết định hạ tầng.
+
+## Ý nghĩa của chức năng Điều tiết Lưu lượng được Kiểm soát bằng AI (Cao tải / Thấp tải)
+
+Trong cả kiến trúc phòng chờ tập trung lẫn phòng chờ phân tán kiểu Koopmans (2024), việc giữ tham số xả cố định hoặc chỉ điều chỉnh *bị động* (đợi DB/API nghẽn mới bóp lượt) đều tồn tại hai điểm yếu đối lập:
+1. **Khi lưu lượng tăng đột biến (*High Traffic / Flash Surge*):** Phản ứng muộn khiến cơn sóng request đầu tiên kịp tràn qua cổng làm cạn connection pool và tăng tranh chấp khóa PostgreSQL. Điều tiết bằng AI cho phép **nhận diện sớm xu hướng tăng tải (1–5 phút tới)** để:
+   - **Tắt ngay Fast-path User Slots (`fastPathSlots = 0`)** nhằm kích hoạt hàng chờ QPID chủ động *trước khi* bão truy cập chạm Booking API;
+   - **Co hẹp có biên tốc độ xả / `desired_user_count` của TAG Root** để làm phẳng đỉnh tải (*peak shaving*) và giữ ổn định Hold p95/p99;
+   - **Kéo giãn nhẹ nhịp `next_refresh_time`** (có jitter) nhằm ngăn bão polling (*polling storm*) lên các node DVWR.
+2. **Khi lưu lượng thấp hoặc đang rút sau cao điểm (*Low Traffic / Post-Surge Recovery*):** Giữ cơ chế xếp hàng cứng hoặc mức xả quá thận trọng tạo ra **ma sát trải nghiệm không cần thiết** (*unnecessary user friction*, hạn chế được nêu tại Koopmans Mục 9.2) và làm tăng tỷ lệ khách bỏ cuộc. Điều tiết bằng AI khi xác nhận tải dự báo ở mức thấp ổn định **đồng thời** tín hiệu sức khỏe hệ thống thực tế `Healthy` liên tiếp qua ngưỡng *hysteresis* sẽ:
+   - **Mở rộng dần `desired_user_count` / tốc độ xả** (tăng từng bước có kiểm soát) để xả cạn hàng chờ nhanh hơn sau cao điểm;
+   - **Cấp phát Fast-path User Slots (`fastPathSlots > 0`)** về các node DVWR khi hàng chờ rỗng để khách mới nhận ngay `Pass` đi thẳng vào mua vé mà không phải chờ qua trang phòng chờ;
+   - **Gợi ý tối ưu tài nguyên cụm** (thu gọn an toàn các node DVWR dư thừa qua Dynamic Spanning Tree Membership khi hết đợt mở bán).
+
+> **Nguyên tắc an toàn cốt lõi (*Deterministically Bounded AI*):** AI đóng vai trò **tín hiệu điều khiển chủ động có biên khóa cứng**, luôn nhường quyền phủ quyết cho tín hiệu sức khỏe tức thời (`Stopped`/`Degraded`), không phá vỡ công bằng FIFO ($\tau \le 0{,}005$), không tự nâng vượt trần `maxConcurrentAdmissions` và không ảnh hưởng bất biến `oversold = 0` trên PostgreSQL.
 
 ## Mục tiêu và phạm vi
 
