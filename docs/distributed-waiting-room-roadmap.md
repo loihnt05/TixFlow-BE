@@ -147,3 +147,22 @@ Mỗi phase được thiết kế nhỏ gọn, độc lập kiểm chứng và c
 
 ---
 
+### DVWR-P3 — Xả hàng Phân tán bằng TAG Aggregation
+- **Mục tiêu:** Hiện thực cơ chế đếm tổng số người dùng toàn cụm và xả hàng tự động không cần điều phối viên tập trung (Koopmans Mục 4.5 & 5.2).
+- **Đầu việc chi tiết:**
+  1. **Kích hoạt đồng bộ (Mục 4.5.1):** Bộ định thời (*Eviction Timer*, mặc định cấu hình 1s) chạy đồng thời trên mọi node. Chỉ node đang là **QPID Root** mới khởi phát phép cộng dồn TAG; nếu tại thời điểm kích hoạt không có Root (do đang xử lý eviction trước đó hoặc đang chuyển cây), an toàn bỏ qua chu kỳ đó.
+  2. **Giao thức TAG Aggregation (Mục 4.5.2):**
+     - Gắn `AggregationIteration = currentTimestampMs` tăng đơn điệu.
+     - Root gửi `AggregateRequest(iteration)` tới mọi hàng xóm trên cây khung; mỗi node trung gian chuyển tiếp tới các hàng xóm khác (trừ node gửi tới).
+     - Node lá phản hồi `AggregateResponse(iteration, activePassCount, waitingQueueCount)`.
+     - Node cha sau khi nhận đủ phản hồi từ các nhánh con thì cộng thêm số liệu cục bộ của mình và gửi ngược lên cha.
+     - **Xử lý chồng lấn (Mục 5.2):** Nếu một node nhận `AggregateRequest` có `iteration` lớn hơn, hủy bỏ trạng thái thu gom của `iteration` cũ; mọi request/response có `iteration` nhỏ hơn bị bỏ qua.
+  3. **Thực thi Eviction & Dọn dẹp định kỳ (Mục 4.5.3):**
+     - Khi Root nhận đủ tổng toàn mạng `(totalActiveOnSite, totalInQueue)`, tính:
+       `evictCount = Math.Min(totalInQueue, Math.Max(0, desiredUserCount - totalActiveOnSite))`
+     - Gọi `QPID.DeleteMin()` đúng `evictCount` lần.
+     - Cơ chế dọn dẹp định kỳ (*Cleanup Timer*): loại bỏ `Waiting` ticket quá `expiry_time` (user đóng trình duyệt ngừng `CheckIn`), `Evicted` ticket quá hạn không gọi `Leave`, và `Pass` quá hạn trên site.
+- **Tiêu chí nghiệm thu:** Test xác minh: (a) chỉ Root phát TAG; (b) 2 vòng TAG chạy song song chỉ giữ kết quả của vòng mới hơn; (c) khi 1 node sập giữa vòng TAG thì vòng đó không treo hệ thống mà vòng sau hoàn tất bình thường sau recovery; (d) `totalActiveOnSite` bám sát `desiredUserCount`.
+
+---
+
