@@ -256,3 +256,24 @@ Mỗi phase được thiết kế nhỏ gọn, độc lập kiểm chứng và c
 
 ---
 
+### DVWR-P8 — Live Multi-Node Testing (3 / 8 / 16 Node) & Chiến dịch Benchmark 3 Chiều
+- **Mục tiêu:** Đánh giá thực nghiệm trên môi trường đa tiến trình thực tế (Koopmans Mục 6.2) và đối chứng khoa học với kiến trúc Redis cũ của TixFlow.
+- **Đầu việc chi tiết:**
+  1. Dựng cấu hình Docker Compose có giới hạn CPU/RAM rõ ràng cho cụm **3 node, 8 node và 16 node** `TixFlow.WaitingRoom.Node` kết nối với `TixFlow.Api`, Nginx và PostgreSQL (`docker-compose.dvwr.scale.yml`).
+  2. **Thực nghiệm 1 — Tái lập Live Throughput Scaling (Koopmans Bảng 6.2):**
+     - 5.000 người dùng (tối đa 500 đồng thời), chạy 3 lượt độc lập trên mỗi cấu hình **3 / 8 / 16 node**; đo tổng thời gian xả, thông lượng trung bình (`users/s`), mức sử dụng CPU/RAM và chỉ số Kendall-Tau end-to-end ($\tau_{\text{e2e}}$).
+     - Ghi nhận sự đánh đổi giữa số node (số hop của `deleteMin`) và thông lượng/khả năng mở rộng bộ nhớ.
+  3. **Thực nghiệm 2 — Diễn tập Chaos / No-SPOF Failover:**
+     - Giữa đợt flash crowd 5.000 người dùng, dừng đột ngột 1–2 node Waiting Room (gồm cả kịch bản dừng đúng QPID Root).
+     - Đo thời gian phát hiện lỗi SWIM, thời gian hội tụ cây khung, tỷ lệ người dùng được re-queue thành công, $\tau_{\text{e2e}}$, và xác nhận `oversold = 0`.
+  4. **Thực nghiệm 3 — Chiến dịch k6 So sánh 3 Chiều + Đối chứng AI Điều tiết Cao/Thấp (Đóng góp nổi bật của KLTN):**
+     - Chạy cùng kịch bản flash sale (5.000 join / 1.000 lượt mua / 50 vé thật, 3 lượt độc lập) + kịch bản biến thiên tải 3 pha (*Low Traffic → Flash Surge → Post-Surge Low*) trên cùng phần cứng cho các biến thể:
+       1. **`Disabled`** (Không phòng chờ — đập thẳng Booking API)
+       2. **`RedisFifo`** (Phòng chờ tập trung Redis Lua FIFO — kiến trúc cũ của TixFlow)
+       3. **`DistributedQpid` (Tĩnh)** (Phòng chờ phân tán QPID + SWIM + TAG với tham số tĩnh kiểu Koopmans)
+       4. **`DistributedQpid + AI Control`** (QPID + SWIM + TAG kết hợp điều tiết lưu lượng AI cao/thấp: Fast-path lúc thấp tải + co giãn chủ động lúc cao tải)
+     - Báo cáo song song: Hold p50/p95/p99, Status/CheckIn p95, Join→Decision p95, thời gian chờ ở pha thấp tải (chứng minh giảm ma sát), Throughput, Kendall-Tau $\tau_{\text{e2e}}$, Hành vi khi 1 node/Redis sập, và Bất biến `oversold = 0`.
+- **Tiêu chí nghiệm thu:** Toàn bộ số liệu có raw artifact, manifest hash tái lập được, `oversold = 0`, $\tau_{\text{e2e}} \le 0{,}005$, và báo cáo tổng hợp lưu tại `docs/reports/dvwr-live-benchmark.md`.
+
+---
+
