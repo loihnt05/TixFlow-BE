@@ -287,3 +287,18 @@ Mỗi phase được thiết kế nhỏ gọn, độc lập kiểm chứng và c
 
 ---
 
+## 5. Cấu trúc Dự án Đề xuất khi Triển khai
+
+```text
+tixflow-backend/
+├── src/
+│   ├── TixFlow.WaitingRoom.Core/          # [MỚI — DVWR-P1..P4, P7] Lõi xác định thuần C# (QPID, TAG, SWIM, SpanningTree, Ticket/Pass)
+│   ├── TixFlow.WaitingRoom.Node/          # [MỚI — DVWR-P6..P7] Tiến trình Node độc lập chạy HTTP/gRPC cho cụm DVWR
+│   ├── TixFlow.Application/WaitingRoom/   # Giữ IWaitingRoomStore, KendallTauFairness, WaitingRoomEstimates
+│   ├── TixFlow.Infrastructure/WaitingRoom/# Giữ RedisWaitingRoomStore (Baseline) + thêm DistributedWaitingRoomClient/Router
+│   └── TixFlow.Api/Modules/WaitingRoom/   # Interface API (/join, /status, /leave), Hold Gate & switch Engine (DistributedQpid | RedisFifo)
+├── tests/
+│   ├── TixFlow.WaitingRoom.SimTests/      # [MỚI — DVWR-P5] Deterministic Simulation Testing (1ms tick, 27 combinations, Kendall-Tau)
+│   └── TixFlow.Api.Tests/                 # Giữ toàn bộ 156+ test cũ + bổ sung multi-node DVWR integration tests
+└── docker-compose.dvwr.scale.yml          # [MỚI — DVWR-P8] Topology 3 / 8 / 16 Waiting Room Nodes + TixFlow API + k6
+```
