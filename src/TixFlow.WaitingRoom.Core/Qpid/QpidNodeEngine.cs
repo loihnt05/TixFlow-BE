@@ -50,6 +50,13 @@ public sealed class QpidNodeEngine
     public int PendingDeleteMinCount => _pendingDeleteMins.Count;
 
     /// <summary>
+    /// Raised after a neighbor's weight is updated via <see cref="HandleUpdate"/> or
+    /// <see cref="HandleFindRoot"/> so dynamic membership (DVWR-P4) can immediately elect
+    /// a discarded QPID parent once all neighbor weights are available.
+    /// </summary>
+    internal event Action<NodeId>? NeighborWeightUpdated;
+
+    /// <summary>
     /// Initialises a standalone bootstrap node as the sole QPID root (Koopmans 2024, Sec. 4.4).
     /// </summary>
     public void InitializeAsSingleRoot()
@@ -229,6 +236,7 @@ public sealed class QpidNodeEngine
         }
 
         WeightTable.SetNeighborWeight(message.Sender, message.MinWeight);
+        NeighborWeightUpdated?.Invoke(message.Sender);
 
         if (IsRoot)
         {
@@ -264,6 +272,7 @@ public sealed class QpidNodeEngine
         if (SequenceTracker.TryAcceptIncoming(message.Sender, message.SequenceNumber))
         {
             WeightTable.SetNeighborWeight(message.Sender, message.SenderBranchWeight);
+            NeighborWeightUpdated?.Invoke(message.Sender);
         }
 
         var (bestHolder, bestWeight) = WeightTable.GetGlobalMinEntry();
@@ -338,6 +347,35 @@ public sealed class QpidNodeEngine
         if (newParent.HasValue)
         {
             FlushPendingDeleteMins();
+        }
+    }
+
+    /// <summary>
+    /// Cleans up per-peer weight, sequence, and FindRoot tracking when a spanning-tree edge is removed.
+    /// </summary>
+    internal void RemoveNeighborForMembership(NodeId removedNeighbor)
+    {
+        WeightTable.RemoveNeighbor(removedNeighbor);
+        SequenceTracker.RemovePeer(removedNeighbor);
+        _lastFindRootOutgoing.Remove(removedNeighbor);
+        _lastFindRootIncoming.Remove(removedNeighbor);
+    }
+
+    /// <summary>
+    /// If this node is currently root after membership parent election, verifies whether a neighbor
+    /// holds a strictly smaller weight and initiates <c>findRoot</c> if so (Koopmans Sec. 4.7.2–4.7.3).
+    /// </summary>
+    internal void TriggerFindRootIfNeededAfterMembership()
+    {
+        if (!IsRoot)
+        {
+            return;
+        }
+
+        var (bestHolder, bestWeight) = WeightTable.GetGlobalMinEntry();
+        if (bestWeight is not null && bestHolder != SelfId)
+        {
+            TransferRootTo(bestHolder);
         }
     }
 
