@@ -1,6 +1,10 @@
-# Kế hoạch hoàn thiện Virtual Waiting Room
+# Kế hoạch hoàn thiện Virtual Waiting Room (Cập nhật định hướng Distributed QPID + SWIM + TAG)
 
-Ngày đối chiếu: 27/11/2026. Nguồn yêu cầu là tài liệu `Virtual Waiting Room In.docx` do người dùng cung cấp. Các ví dụ 5.000 khách và 500 người active trong tài liệu là giả định, chưa phải kết quả đo. Trạng thái bên dưới được kiểm tra với mã nguồn và báo cáo validation trong repository.
+> **Cập nhật chuyển hướng kiến trúc ngày 17/12/2026:** Dự án chuyển trọng tâm phát triển phân hệ Waiting Room sang mô hình **Distributed Virtual Waiting Room (DVWR) không điểm lỗi đơn (No-SPOF)** dựa trên luận văn *Distributed Virtual Waiting Room* (Koopmans, 2024: **QPID + SWIM + TAG + Dynamic Spanning Tree Membership**). Lộ trình chia pha chi tiết gồm 9 giai đoạn (`DVWR-P1` → `DVWR-P9`) nằm tại [distributed-waiting-room-roadmap.md](distributed-waiting-room-roadmap.md).
+>
+> Các giai đoạn **WR Phase 10–14 (nhánh Redis Lua FIFO)** bên dưới được **giữ nguyên làm nhánh đối chứng cơ sở (`WaitingRoom:Engine = RedisFifo`)** để so sánh 3 chiều (`Disabled` vs `RedisFifo` vs `DistributedQpid`) trong chiến dịch đo tải ở `DVWR-P8`.
+
+Ngày đối chiếu nhánh nền tảng Redis: 27/11/2026 (cập nhật định hướng DVWR: 17/12/2026). Nguồn yêu cầu ban đầu là `Virtual Waiting Room In.docx` và mở rộng bằng luận văn Koopmans (2024). Các ví dụ 5.000 khách và 500 người active trong tài liệu là giả định thiết kế, chưa phải kết quả production. Trạng thái bên dưới được kiểm tra với mã nguồn và báo cáo validation trong repository.
 
 ## Đã có bằng chứng trong repository
 
