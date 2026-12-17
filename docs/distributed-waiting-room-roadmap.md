@@ -166,6 +166,7 @@ Mỗi phase được thiết kế nhỏ gọn, độc lập kiểm chứng và c
      - Gọi `QPID.DeleteMin()` đúng `evictCount` lần.
      - Cơ chế dọn dẹp định kỳ (*Cleanup Timer*): loại bỏ `Waiting` ticket quá `expiry_time` (user đóng trình duyệt ngừng `CheckIn`), `Evicted` ticket quá hạn không gọi `Leave`, và `Pass` quá hạn trên site.
 - **Tiêu chí nghiệm thu:** Test xác minh: (a) chỉ Root phát TAG; (b) 2 vòng TAG chạy song song chỉ giữ kết quả của vòng mới hơn; (c) khi 1 node sập giữa vòng TAG thì vòng đó không treo hệ thống mà vòng sau hoàn tất bình thường sau recovery; (d) `totalActiveOnSite` bám sát `desiredUserCount`.
+- **Trạng thái (17/12/2026): DONE** — Đã cài đặt `ActivePassRegistry`, `TagMessages` (`TagAggregateCounts`, `TagAggregateRequestMessage`, `TagAggregateResponseMessage`), `TagEvictionEngine` (trigger đồng bộ chỉ chạy tại QPID Root, xử lý chồng lấn theo `iteration`, xả `min(queue, desired - active)` kèm tùy chọn tính vé đã xả chưa claim, cập nhật động `DesiredUserCount` và `RunCleanup`), đồng thời gia cố `QpidDeleteMinMessage.RequiredSequence` chống nhầm burst nối tiếp với non-FIFO overtake. Kiểm thử `DvwrTagEvictionTests` đạt **7/7 passed** (tổng **37/37 DVWR tests / 70/70 Release tests pass**, 0 warning).
 
 ---
 
