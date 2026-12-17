@@ -37,7 +37,7 @@ Trong cả kiến trúc phòng chờ tập trung lẫn phòng chờ phân tán k
 | `saleId`, `windowStartUtc`, `horizonSeconds` | Suất diễn và khoảng dự báo; không gộp tải giữa các suất diễn |
 | `predictedJoinsPerSecond`, `predictedStatusRps`, `predictedHoldRps` | Dự báo ba loại tải riêng biệt |
 | `lowerBound`, `upperBound`, `confidence`, `dataQuality` | Độ bất định và khả năng dùng dự báo; không tự động hóa khi chất lượng thấp |
-| `riskLevel`, `reasonCodes`, `recommendedGrantsPerSecond` | Cảnh báo và đề xuất có thể giải thích bằng metric |
+| `riskLevel`, `trafficRegime`, `reasonCodes`, `recommendedGrantsPerSecond`, `recommendedDesiredUsers`, `recommendedFastPathSlots`, `recommendedPollAfterMs` | Phân loại chế độ lưu lượng (`Low` / `Normal` / `HighSurge`), cảnh báo và bộ đề xuất điều tiết giải thích được bằng metric cho cả nhánh `RedisFifo` lẫn cụm DVWR (`TAG desired_user_count`, `fastPathSlots`, `next_refresh_time`) |
 | `modelVersion`, `generatedAtUtc`, `expiresAtUtc` | Truy vết, kiểm tra độ mới và rollback |
 
 Thông báo cho operator khi dự báo vượt ngưỡng đã cấu hình trong hai cửa sổ liên tiếp hoặc khi tín hiệu hiện tại đã vào `Degraded`/`Stopped`; gửi qua kênh alert vận hành đang dùng, chống lặp và ghi cả lúc phục hồi. Dashboard hiển thị thực đo so với dự báo, budget AI đề xuất so với budget thực được áp dụng, lý do giới hạn và số lần fallback. API quản trị chỉ cho phép vai trò có quyền đọc theo suất diễn; thay đổi chế độ cần version, lý do và audit như policy hiện tại.
