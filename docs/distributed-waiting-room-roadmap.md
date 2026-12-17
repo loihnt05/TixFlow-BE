@@ -194,3 +194,20 @@ Mỗi phase được thiết kế nhỏ gọn, độc lập kiểm chứng và c
 
 ---
 
+### DVWR-P5 — Deterministic Simulation Testing (DST) & Kiểm chứng Công bằng Kendall-Tau
+- **Mục tiêu:** Xây dựng bộ kiểm thử mô phỏng xác định kiểu **FoundationDB** (Koopmans Mục 6.1) để chứng minh tính đúng đắn và độ công bằng trước khi triển khai mạng thật.
+- **Đầu việc chi tiết:**
+  1. Tạo project test **`tests/TixFlow.WaitingRoom.SimTests`** (hoặc tích hợp rõ ràng vào suite kiểm thử) với vòng lặp mô phỏng bước **1 ms** đúng theo trình tự Mục 6.1.3:
+     - Tăng đồng hồ mô phỏng +1 ms → Kiểm tra bất biến trạng thái nhất quán (bỏ qua cửa sổ đang hồi phục sau node crash cho tới khi pass lại lần đầu) → Xử lý thông điệp mạng đến ở bước thời gian này → Chạy các timer (Eviction, Fault Detection, Cleanup) → Cho user mô phỏng `CheckIn` / `Leave` → Cho user mới `Join` → Kích hoạt sự cố (`NodeCrash` / `NodeJoin`) theo lịch đã sinh từ seed `runId` → Kiểm tra điều kiện dừng/timeout.
+  2. Cấu hình ma trận **27 tổ hợp tham số** chuẩn của Bảng 6.1 Koopmans:
+     - `StartingNodeCount = 8`, `Latency = Uniform(10ms, 20ms)`, `TicketRefresh = 600ms`, `PassExpiry = 0s` (và thêm biến thể `PassExpiry = 10s` sát thực tế bán vé), `FaultDetectionPeriod = 500ms`, `FaultDetectionTimeout = 200ms`, `EvictionInterval = 1000ms`, `TestDuration = 100s`.
+     - `TargetUserCount ∈ {20, 100, INF}` × `TotalUserCount ∈ {100, 500, 2500}` × `NodesAddedRemoved ∈ {0, 1, 5}`.
+  3. Tái sử dụng thư viện **`KendallTauFairness`** ($O(n \log n)$ đã có sẵn trong `TixFlow.Application`) để xuất trực tiếp khoảng cách **Normalized Kendall-Tau ($\tau$)** và tổng thời gian xả hàng cho từng tổ hợp (hỗ trợ chạy nhanh CI với 20–50 seed và chạy đầy đủ 1.000 lượt lặp như bảng A.1 để lấy số liệu báo cáo KLTN).
+  4. **Mở rộng Advanced DST (Koopmans Mục 9.4):**
+     - Mô phỏng người dùng rời hàng giữa chừng (*user dropouts* / đóng tab ngừng `CheckIn`).
+     - Mô phỏng xử lý xen kẽ (*interlaced*) giữa thông điệp người dùng và thông điệp nội cụm.
+     - Chạy thử nghiệm quy mô lớn **5.000 – 10.000 người dùng** (vượt giới hạn 2.500 user của framework cũ trong luận văn gốc).
+- **Tiêu chí nghiệm thu:** 0 lỗi bất biến QPID/Membership trên toàn bộ tập seed; $\tau \le 0{,}005$ ở mọi ô của ma trận 27 tổ hợp; xuất bảng raw CSV + Markdown lưu vào `docs/reports/dvwr-dst-results.md`.
+
+---
+
