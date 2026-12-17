@@ -236,3 +236,23 @@ Mỗi phase được thiết kế nhỏ gọn, độc lập kiểm chứng và c
 
 ---
 
+### DVWR-P7 — Cải tiến Production (Future Work Ch. 9 & Điều tiết Lưu lượng Kiểm soát bằng AI Cao/Thấp)
+- **Mục tiêu:** Khắc phục các hạn chế thực tế được chính Koopmans nêu ở Chương 9 và tích hợp trọn vẹn **chức năng điều tiết lưu lượng kiểm soát bằng AI** khi phát hiện **lưu lượng cao / lưu lượng thấp** (kết hợp Adaptive Phase 08 + AI Predictive Phase 09A).
+- **Đầu việc chi tiết:**
+  1. **7A — Ước lượng vị trí & ETA chính xác hơn (Koopmans Mục 9.1):**
+     - Thay thế công thức sơ khai `local_pos * N` (vốn sai lệch lớn khi gần đầu hàng, ví dụ người đứng #1 bị báo #8 trên cụm 8 node) bằng việc đính kèm **histogram / phân vị thời gian gia nhập gọn nhẹ** (ví dụ 16–32 bucket theo `join_time`) trong gói tin **TAG Aggregation** định kỳ → phát tán tóm tắt ngược xuống cây khung để mọi node ước lượng chính xác thứ hạng toàn cục của `ticket.join_time`.
+     - Giữ cơ chế hiển thị đơn điệu `min(currentEstimate, ticket.previous_position_estimate)` và tính **`estimatedWaitSeconds`** theo tốc độ xả trung bình trượt thực tế của TAG.
+  2. **7B — Cơ chế Fast-path User Slots cho chế độ Lưu lượng Thấp (Koopmans Mục 9.2):**
+     - Cài đặt cơ chế **Fast-path User Slots** phân bổ qua TAG từ QPID Root xuống từng node: khi lưu lượng thấp và hàng chờ rỗng, khách gọi `Join` tại node còn slot được cấp ngay `Pass` đi thẳng (*Direct / Frictionless*), không phải chờ qua trang phòng chờ.
+     - Khi hết slot hoặc nhận tín hiệu siết từ bộ điều khiển AI, mọi node thu hồi `fastPathSlots = 0` và chuyển mượt sang xếp hàng QPID.
+  3. **7C — Bộ Điều tiết Lưu lượng Kiểm soát bằng AI (Phát hiện Lưu lượng Cao / Thấp & Điều chỉnh Động):**
+     - Xây dựng **AI Traffic Regime Classifier & Controller** chạy ngoài đường request (cửa sổ 10–30 giây), tổng hợp đồng thời: (a) dự báo tải 1 / 5 / 15 phút (`predictedJoinsPerSecond`, `predictedStatusRps`, `predictedHoldRps`, `confidence`, `dataQuality`) và (b) tín hiệu sức khỏe thực tế của TixFlow (Hold p95/p99, tỷ lệ 429/5xx, DB probe, Worker/RabbitMQ outbox lag).
+     - Phân loại 3 chế độ lưu lượng kèm **hysteresis** chống nhấp nháy (*oscillation*):
+       - **Chế độ Lưu lượng CAO / Sắp đột biến (`High / Surge`):** Lập tức thu hồi `fastPathSlots = 0` để kích hoạt phòng chờ chủ động trước khi bão chạm DB; co hẹp sớm `desired_user_count` trong biên khóa cứng (`BoundedAuto`); giãn nhẹ `next_refresh_time` để ngăn bão polling; phát cảnh báo vận hành kèm `reasonCodes`.
+       - **Chế độ Lưu lượng BÌNH THƯỜNG (`Normal`):** Giữ `desired_user_count` tối ưu theo sức tải thực tế và giữ nhịp refresh chuẩn.
+       - **Chế độ Lưu lượng THẤP / Hậu cao điểm (`Low / Recovery`):** Khi dự báo tải giảm ổn định và hệ thống `Healthy` qua 3 cửa sổ liên tiếp, mở rộng dần `desired_user_count` (+10%/cửa sổ) để xả cạn hàng chờ; khi hàng chờ rỗng và tải tiếp tục thấp, cấp phát `fastPathSlots > 0` để khách vào trực tiếp không phải chờ.
+     - Bảo đảm **3 lớp an toàn cứng:** công thức `effectiveTarget = min(clamp(AI_Target, C_min, C_max), deterministicSafeTarget)`; chế độ vận hành phân tầng **`Shadow` → `Advisory` → `BoundedAuto`** (có kill switch, pin SHA-256 model); tự động **fallback** tức thì về bộ điều khiển thích ứng xác định khi model lỗi, timeout, `confidence` thấp hoặc metric quá hạn (`Stale`).
+- **Tiêu chí nghiệm thu:** DST + integration test chứng minh: (1) sai số ước lượng vị trí ở top-10 giảm mạnh so với `local_pos * N`; (2) khi mô phỏng tải thấp → kích hoạt `fastPathSlots` đi thẳng không ma sát; (3) khi mô phỏng sắp có spike tải cao → AI thu hồi fast-path và co hẹp `desired_user_count` *trước khi* p95 DB vượt ngưỡng; (4) khi tải rút → mở rộng dần theo hysteresis không dao động; (5) khi tiêm lỗi model/stale/DB suy giảm → fallback an toàn, giữ nguyên $\tau \le 0{,}005$ và `oversold = 0`.
+
+---
+
