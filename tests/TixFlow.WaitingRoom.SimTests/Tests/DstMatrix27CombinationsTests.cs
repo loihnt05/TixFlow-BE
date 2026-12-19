@@ -48,8 +48,9 @@ public sealed class DstMatrix27CombinationsTests
         Assert.Equal(seedsPerCell, summary.RunCount);
         Assert.All(results, r =>
         {
-            Assert.True(r.Completed, $"Cell {cellId} run {r.RunId} did not complete.");
-            Assert.False(r.TimedOut, $"Cell {cellId} run {r.RunId} timed out.");
+            var diag = r.InvariantViolations.Count > 0 ? $" Diag: {r.InvariantViolations[0]}" : string.Empty;
+            Assert.True(r.Completed, $"Cell {cellId} run {r.RunId} did not complete.{diag}");
+            Assert.False(r.TimedOut, $"Cell {cellId} run {r.RunId} timed out.{diag}");
             Assert.Equal(totalUserCount, r.TotalUsersCompleted);
             Assert.Equal(0, r.TotalMonotonicPositionViolations);
         });

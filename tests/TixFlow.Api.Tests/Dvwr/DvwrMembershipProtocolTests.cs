@@ -368,7 +368,7 @@ public sealed class DvwrMembershipProtocolTests
                     case SwimPingMessage or SwimAckMessage:
                         Swim[to].HandleMessage(message);
                         break;
-                    case TagAggregateRequestMessage or TagAggregateResponseMessage:
+                    case TagAggregateRequestMessage or TagAggregateResponseMessage or TagDisseminationMessage:
                         Tag[to].HandleMessage(message);
                         break;
                     case QpidUpdateMessage qpidUpdate:

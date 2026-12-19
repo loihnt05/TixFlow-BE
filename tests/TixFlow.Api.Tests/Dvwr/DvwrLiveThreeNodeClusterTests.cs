@@ -18,6 +18,7 @@ namespace TixFlow.Api.Tests.Dvwr;
 /// (SWIM detection + spanning-tree healing + transparent re-queue preserving signed JoinTimeMs),
 /// and FIFO eviction fairness (DVWR-P6 exit gate).
 /// </summary>
+[Collection("DvwrLiveClusters")]
 public sealed class DvwrLiveThreeNodeClusterTests
 {
     private const string ClusterSecret = "dvwr-live-test-cluster-secret-2026";

@@ -9,6 +9,7 @@ namespace TixFlow.Api.Tests.Dvwr;
 /// live 3-node HTTP clusters, 1-to-1 Pass-to-Hold intent binding, and 100-way last-ticket
 /// concurrency preserving <c>oversold = 0</c>.
 /// </summary>
+[Collection("DvwrLiveClusters")]
 public sealed class DvwrHoldGateAndConcurrencyTests
 {
     [Fact]

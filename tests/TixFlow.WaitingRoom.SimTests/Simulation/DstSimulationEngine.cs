@@ -257,11 +257,24 @@ public sealed class DstSimulationEngine
                 }
             }
 
-            // Step 4: Run per-node timers (Eviction synchronized, SWIM fault detection, Expiry cleanup)
+            // Step 4: Run per-node timers (Eviction synchronized, SWIM fault detection, Expiry cleanup,
+            // plus bootstrap join retry if a newly added node's chosen bootstrap peer crashed in flight)
             var triggerEvictionThisTick = relativeTick % config.EvictionIntervalMs == 0;
+            var retryBootstrapJoinThisTick = relativeTick % config.FaultDetectionPeriodMs == 0;
             for (var i = 0; i < sortedLiveNodeIds.Count; i++)
             {
                 var node = liveNodes[sortedLiveNodeIds[i]];
+                if (!node.Membership.IsInitialized)
+                {
+                    if (retryBootstrapJoinThisTick)
+                    {
+                        var peer = PickRandomInitializedNode();
+                        node.RequestJoin(peer.NodeId);
+                    }
+
+                    continue;
+                }
+
                 if (triggerEvictionThisTick)
                 {
                     node.RunEvictionTick();

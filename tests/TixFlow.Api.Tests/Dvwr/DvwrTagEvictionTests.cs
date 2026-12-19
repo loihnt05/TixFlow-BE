@@ -482,7 +482,7 @@ public sealed class DvwrTagEvictionTests
 
             switch (message)
             {
-                case TagAggregateRequestMessage or TagAggregateResponseMessage:
+                case TagAggregateRequestMessage or TagAggregateResponseMessage or TagDisseminationMessage:
                     Tag[to].HandleMessage(message);
                     break;
                 default:

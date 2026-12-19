@@ -52,7 +52,8 @@ public sealed class SimulatedNode
             clock,
             transport,
             config.TargetUserCount,
-            config.IncludeUnclaimedEvictedInActiveCount);
+            config.IncludeUnclaimedEvictedInActiveCount,
+            (int)Math.Clamp(config.TicketRefreshIntervalMs, 100L, int.MaxValue));
         Swim = new SwimFaultDetector(
             nodeId,
             clock,
@@ -60,6 +61,7 @@ public sealed class SimulatedNode
             transport,
             config.FaultDetectionTimeoutMs);
         Membership = new MembershipEngine(Qpid, Swim, transport, Tag);
+        Tag.SetClusterMembersProvider(() => Membership.CurrentTree.Nodes);
 
         // Stagger SWIM probe and cleanup phases deterministically per node
         var now = clock.NowUnixMs;
@@ -97,16 +99,45 @@ public sealed class SimulatedNode
 
         var now = _clock.NowUnixMs;
         var ticketId = _random.NextTicketIdentifier();
+
+        // DVWR-P7B: low-traffic fast-path direct pass issuance when local queue is empty and slot is available.
+        if (Tag.TryConsumeFastPathSlot())
+        {
+            var fastPass = WaitingRoomPass.CreateFastPath(
+                ticketId,
+                request.EventSessionId,
+                request.Subject,
+                NodeId,
+                now,
+                now + _config.PassExpiryMs);
+
+            if (_config.PassExpiryMs > 0)
+            {
+                Passes.RegisterOrRefresh(fastPass);
+            }
+
+            return new JoinResponse(
+                FastPathGranted: true,
+                SignedTicket: null,
+                Ticket: null,
+                SignedPass: _signer.SignPass(fastPass),
+                Pass: fastPass,
+                PositionEstimate: 0,
+                EstimatedWaitSeconds: 0);
+        }
+
         var clusterSize = Math.Max(1, Membership.CurrentTree.Nodes.Count);
-        var estimatedPos = (Qpid.LocalQueue.Count + 1) * clusterSize;
+        var estimatedPos = Tag.EstimatePositionForNewJoin(now, clusterSize);
+        var refreshMs = Tag.EffectiveRefreshIntervalMs;
+        var expiryMs = Math.Max(_config.TicketExpiryMs, refreshMs * 3L);
 
         var ticket = new WaitingRoomTicket(
             Identifier: ticketId,
             EventSessionId: request.EventSessionId,
             Subject: request.Subject,
             JoinTimeMs: now,
-            NextRefreshTimeMs: now + _config.TicketRefreshIntervalMs,
-            ExpiryTimeMs: now + _config.TicketExpiryMs,
+            NextRefreshTimeMs: now + refreshMs,
+            ExpiryTimeMs: now + expiryMs,
             NodeId: NodeId,
             PreviousPositionEstimate: estimatedPos,
             EvictionTimeMs: null);
@@ -124,7 +155,7 @@ public sealed class SimulatedNode
             SignedPass: null,
             Pass: null,
             PositionEstimate: estimatedPos,
-            EstimatedWaitSeconds: null);
+            EstimatedWaitSeconds: Tag.EstimateWaitSeconds(estimatedPos));
     }
 
     /// <summary>
@@ -171,17 +202,16 @@ public sealed class SimulatedNode
         }
 
         var clusterSize = Math.Max(1, Membership.CurrentTree.Nodes.Count);
-        var localPos = Qpid.LocalQueue.Count <= 64
-            ? Qpid.LocalQueue.GetLocalPosition(ticket.Identifier) ?? Math.Max(1, Qpid.LocalQueue.Count)
-            : Math.Max(1, Qpid.LocalQueue.Count);
-        var rawEstimate = localPos * clusterSize;
+        var rawEstimate = Tag.EstimateGlobalPosition(ticket, clusterSize);
+        var refreshMs = Tag.EffectiveRefreshIntervalMs;
+        var expiryMs = Math.Max(_config.TicketExpiryMs, refreshMs * 3L);
 
         // 2. Present in local queue -> refresh expiry & nextRefreshTime in place.
         if (Qpid.LocalQueue.Contains(ticket.Identifier))
         {
             var refreshed = ticket.WithRefresh(
-                nextRefreshTimeMs: now + _config.TicketRefreshIntervalMs,
-                expiryTimeMs: now + _config.TicketExpiryMs,
+                nextRefreshTimeMs: now + refreshMs,
+                expiryTimeMs: now + expiryMs,
                 nodeId: NodeId,
                 currentPositionEstimate: rawEstimate,
                 evictionTimeMs: null);
@@ -191,15 +221,15 @@ public sealed class SimulatedNode
                 SignedTicket: _signer.SignTicket(refreshed),
                 Ticket: refreshed,
                 PositionEstimate: refreshed.PreviousPositionEstimate,
-                EstimatedWaitSeconds: null,
+                EstimatedWaitSeconds: Tag.EstimateWaitSeconds(refreshed.PreviousPositionEstimate),
                 CanLeave: false,
                 RequeuedOnFailover: false);
         }
 
         // 3. Failover re-queue (original node crashed): re-insert preserving signed JoinTimeMs!
         var requeued = ticket.WithRefresh(
-            nextRefreshTimeMs: now + _config.TicketRefreshIntervalMs,
-            expiryTimeMs: now + _config.TicketExpiryMs,
+            nextRefreshTimeMs: now + refreshMs,
+            expiryTimeMs: now + expiryMs,
             nodeId: NodeId,
             currentPositionEstimate: rawEstimate,
             evictionTimeMs: null);
@@ -211,7 +241,7 @@ public sealed class SimulatedNode
             SignedTicket: _signer.SignTicket(requeued),
             Ticket: requeued,
             PositionEstimate: requeued.PreviousPositionEstimate,
-            EstimatedWaitSeconds: null,
+            EstimatedWaitSeconds: Tag.EstimateWaitSeconds(requeued.PreviousPositionEstimate),
             CanLeave: false,
             RequeuedOnFailover: true);
     }
@@ -276,7 +306,7 @@ public sealed class SimulatedNode
             case SwimPingMessage or SwimAckMessage:
                 Swim.HandleMessage(message);
                 break;
-            case TagAggregateRequestMessage or TagAggregateResponseMessage:
+            case TagAggregateRequestMessage or TagAggregateResponseMessage or TagDisseminationMessage:
                 Tag.HandleMessage(message);
                 break;
             case QpidUpdateMessage qpidUpdate:
