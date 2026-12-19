@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using StackExchange.Redis;
 using TixFlow.Api.Modules.WaitingRoom;
 using TixFlow.Application.WaitingRoom;
@@ -6,6 +7,7 @@ using TixFlow.Domain.Booking;
 using TixFlow.Domain.Identity;
 using TixFlow.Domain.WaitingRoom;
 using TixFlow.Infrastructure.Persistence;
+using TixFlow.WaitingRoom.Core.Protocol;
 using static TixFlow.Api.Modules.Booking.BookingHttpHelpers;
 using static TixFlow.Api.Modules.Booking.BookingIdempotencySupport;
 
@@ -44,6 +46,14 @@ internal static class BookingAdmissionGate
         string? tokenText = context.Request.Headers["X-Admission-Token"].FirstOrDefault();
         if (string.IsNullOrWhiteSpace(tokenText))
             return Problem(context, new BookingProblemException(409, "WAITING_ROOM_REQUIRED", "An admission token is required."));
+
+        var engineOptions = services.GetService<IOptions<WaitingRoomEngineOptions>>()?.Value;
+        if (engineOptions is { IsDistributed: true })
+        {
+            return await CheckDistributedPassAsync(
+                sessionId, tokenText, idempotencyKey, requestHash, context, db, services, ct);
+        }
+
         AdmissionClaim? claim = tokens.Read(tokenText);
         if (claim is null || claim.Subject != context.User.FindFirst("sub")?.Value
             || claim.EventSessionId != sessionId || claim.QueueId == Guid.Empty || claim.GrantId == Guid.Empty
@@ -87,6 +97,14 @@ internal static class BookingAdmissionGate
     {
         if (GetActiveQueueId(context) is not Guid activeQueueId) return;
 
+        var engineOptions = context.RequestServices.GetService<IOptions<WaitingRoomEngineOptions>>()?.Value;
+        if (engineOptions is { IsDistributed: true })
+        {
+            context.RequestServices.GetRequiredService<DistributedPassIntentLedger>()
+                .ExtendForActiveHold(activeQueueId, expiresAt);
+            return;
+        }
+
         var store = context.RequestServices.GetRequiredService<IWaitingRoomStore>();
         try
         {
@@ -104,6 +122,27 @@ internal static class BookingAdmissionGate
     public static async Task TryReleaseAdmissionAsync(HttpContext context, Hold hold, CancellationToken ct)
     {
         if (hold.AdmissionQueueId is not Guid queueId) return;
+
+        var engineOptions = context.RequestServices.GetService<IOptions<WaitingRoomEngineOptions>>()?.Value;
+        if (engineOptions is { IsDistributed: true })
+        {
+            try
+            {
+                var ledger = context.RequestServices.GetRequiredService<DistributedPassIntentLedger>();
+                var router = context.RequestServices.GetRequiredService<IDistributedWaitingRoomRouter>();
+                var preferredNode = ledger.TryGetIssuingNodeId(queueId);
+                await router.ReleasePassAsync(queueId, hold.EventSessionId, preferredNode, ct);
+            }
+            catch (Exception exception) when (exception is HttpRequestException or TimeoutException or DistributedClusterUnavailableException)
+            {
+                context.RequestServices.GetRequiredService<ILoggerFactory>()
+                    .CreateLogger("TixFlow.WaitingRoom")
+                    .LogWarning("Distributed pass release deferred for Hold {HoldId}", hold.Id);
+            }
+
+            return;
+        }
+
         try
         {
             await context.RequestServices.GetRequiredService<IWaitingRoomStore>()
@@ -115,6 +154,65 @@ internal static class BookingAdmissionGate
                 .CreateLogger("TixFlow.WaitingRoom")
                 .LogWarning("Active admission release deferred for Hold {HoldId}", hold.Id);
         }
+    }
+
+    private static async Task<IResult?> CheckDistributedPassAsync(
+        Guid sessionId,
+        string tokenText,
+        string idempotencyKey,
+        string requestHash,
+        HttpContext context,
+        TixFlowDbContext db,
+        IServiceProvider services,
+        CancellationToken ct)
+    {
+        string? subject = context.User.FindFirst("sub")?.Value;
+        if (string.IsNullOrWhiteSpace(subject))
+        {
+            return Problem(context, new BookingProblemException(409, "ADMISSION_INVALID", "The admission pass is invalid."));
+        }
+
+        var router = services.GetRequiredService<IDistributedWaitingRoomRouter>();
+        var verified = router.VerifyPass(tokenText, sessionId, subject);
+        if (!verified.IsValid || verified.Value is null)
+        {
+            if (verified.Error == TokenVerificationError.Expired)
+            {
+                return Problem(context, new BookingProblemException(409, "ADMISSION_EXPIRED", "The admission pass has expired."));
+            }
+
+            return Problem(context, new BookingProblemException(409, "ADMISSION_INVALID", "The admission pass is invalid."));
+        }
+
+        var pass = verified.Value;
+        var passId = pass.Identifier.Value;
+
+        // Cross-restart guard: reject reusing a Pass that already created a Hold in PostgreSQL.
+        bool alreadyUsedInDb = await db.Holds.AsNoTracking()
+            .AnyAsync(h => h.AdmissionQueueId == passId, ct);
+        if (alreadyUsedInDb)
+        {
+            return Problem(context, new BookingProblemException(409, "ADMISSION_INTENT_CONFLICT", "The admission pass has already been used for another Hold."));
+        }
+
+        string keyHash = HoldRequestCanonicalizer.Sha256(idempotencyKey);
+        var ledger = services.GetRequiredService<DistributedPassIntentLedger>();
+        var bindResult = ledger.TryBindIntent(
+            passId,
+            sessionId,
+            subject,
+            pass.NodeId.Value,
+            keyHash,
+            requestHash,
+            pass.ExpiryTimeMs);
+
+        if (bindResult != PassIntentBindStatus.Ok)
+        {
+            return Problem(context, new BookingProblemException(409, "ADMISSION_INTENT_CONFLICT", "The admission pass is bound to another Hold intent."));
+        }
+
+        context.Items[AdmissionQueueIdKey] = passId;
+        return null;
     }
 
     public static async Task RecordHoldOutcomeAsync(
