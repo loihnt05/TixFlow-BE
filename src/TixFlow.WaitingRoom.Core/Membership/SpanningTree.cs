@@ -171,8 +171,8 @@ public sealed partial class SpanningTree
             }
 
             // Deterministically connect the two components with smallest minimum NodeId,
-            // choosing the lowest-degree (tie-broken by lowest NodeId) representative in each
-            // to keep the tree balanced and minimize QPID deleteMin hops.
+            // preferring the lowest-ID node with degree < PreferredMaxDegree (3) so incremental
+            // joins form a balanced O(log N)-diameter tree rather than a worst-case path graph.
             var degrees = ComputeDegrees(nodes, edges);
             var repA = SelectRepresentative(components[0], degrees);
             var repB = SelectRepresentative(components[1], degrees);
@@ -250,8 +250,22 @@ public sealed partial class SpanningTree
         return degrees;
     }
 
+    private const int PreferredMaxDegree = 3;
+
     private static NodeId SelectRepresentative(List<NodeId> sortedComponent, Dictionary<NodeId, int> degrees)
     {
+        // Prefer the lowest-NodeId vertex that still has room below PreferredMaxDegree
+        // (produces a compact breadth-first ternary tree of diameter O(log N) instead of a line).
+        for (var i = 0; i < sortedComponent.Count; i++)
+        {
+            var candidate = sortedComponent[i];
+            if (degrees[candidate] < PreferredMaxDegree)
+            {
+                return candidate;
+            }
+        }
+
+        // Fallback if all nodes already reached PreferredMaxDegree: pick lowest degree (tie-break lowest NodeId).
         var best = sortedComponent[0];
         var bestDegree = degrees[best];
 
