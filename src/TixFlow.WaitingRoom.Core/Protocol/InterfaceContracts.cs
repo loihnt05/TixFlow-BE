@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using TixFlow.WaitingRoom.Core.Primitives;
 using TixFlow.WaitingRoom.Core.Tokens;
 
@@ -7,6 +8,7 @@ namespace TixFlow.WaitingRoom.Core.Protocol;
 /// Traffic regime detected by the AI-controlled admission regulator (DVWR-P7)
 /// to dynamically switch between fast-path low-traffic bypass and proactive surge queueing.
 /// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
 public enum TrafficRegime
 {
     Low = 0,

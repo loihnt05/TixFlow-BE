@@ -51,6 +51,15 @@ public sealed class QpidNodeEngine
     public int PendingDeleteMinCount => _pendingDeleteMins.Count;
 
     /// <summary>
+    /// Monotonic count of QPID <c>deleteMin</c> operations completed on this node since the last
+    /// membership tree epoch reset (either evicted a waiting ticket or terminated as an empty-queue no-op).
+    /// Paired with TAG's per-node dispatched count to measure exact cluster-wide in-flight <c>deleteMin</c>s.
+    /// </summary>
+    public long CompletedDeleteMins { get; private set; }
+
+    internal void ResetCompletedDeleteMinCounter() => CompletedDeleteMins = 0L;
+
+    /// <summary>
     /// Raised after a neighbor's weight is updated via <see cref="HandleUpdate"/> or
     /// <see cref="HandleFindRoot"/> so dynamic membership (DVWR-P4) can immediately elect
     /// a discarded QPID parent once all neighbor weights are available.
@@ -319,6 +328,7 @@ public sealed class QpidNodeEngine
         // We are currently the QPID root.
         if (LocalQueue.TryDequeueMin(out var dequeued) && dequeued is not null)
         {
+            CompletedDeleteMins++;
             var evicted = dequeued with
             {
                 EvictionTimeMs = _clock.NowUnixMs,
@@ -335,6 +345,10 @@ public sealed class QpidNodeEngine
         {
             _pendingDeleteMins.Enqueue(message);
             TransferRootTo(bestHolder);
+        }
+        else
+        {
+            CompletedDeleteMins++;
         }
     }
 

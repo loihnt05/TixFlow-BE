@@ -57,6 +57,50 @@ public sealed record WaitingRoomPass(
             ticket.EvictionTimeMs.Value);
     }
 
+    /// <summary>
+    /// Creates an immediate fast-path pass when low-traffic user slots are available and the
+    /// waiting queue is empty (Koopmans 2024, Sec. 9.2 / DVWR-P7B).
+    /// </summary>
+    public static WaitingRoomPass CreateFastPath(
+        TicketIdentifier identifier,
+        EventSessionKey eventSessionId,
+        string subject,
+        NodeId issuingNodeId,
+        long issuedAtUnixMs,
+        long expiryTimeMs)
+    {
+        if (identifier.IsEmpty)
+        {
+            throw new ArgumentException("Fast-path pass identifier cannot be empty.", nameof(identifier));
+        }
+
+        if (eventSessionId.IsEmpty)
+        {
+            throw new ArgumentException("Fast-path pass event session cannot be empty.", nameof(eventSessionId));
+        }
+
+        ArgumentException.ThrowIfNullOrWhiteSpace(subject);
+        if (issuedAtUnixMs < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(issuedAtUnixMs), issuedAtUnixMs, "Issued timestamp cannot be negative.");
+        }
+
+        if (expiryTimeMs < issuedAtUnixMs)
+        {
+            throw new ArgumentOutOfRangeException(nameof(expiryTimeMs), expiryTimeMs, "Pass expiry cannot precede issuance.");
+        }
+
+        return new WaitingRoomPass(
+            identifier,
+            eventSessionId,
+            subject,
+            issuingNodeId,
+            QueueJoinTimeMs: issuedAtUnixMs,
+            PassCreationTimeMs: issuedAtUnixMs,
+            ExpiryTimeMs: expiryTimeMs,
+            EvictionTimeMs: issuedAtUnixMs);
+    }
+
     public WaitingRoomPass WithRefresh(long newExpiryTimeMs, NodeId nodeId)
     {
         if (newExpiryTimeMs < PassCreationTimeMs)

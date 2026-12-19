@@ -187,6 +187,28 @@ public sealed class LocalTicketQueue
         return null;
     }
 
+    /// <summary>
+    /// Captures all waiting tickets' join timestamps in ascending order for TAG histogram
+    /// construction (DVWR-P7 / Koopmans Sec. 9.1). Since <see cref="_ordered"/> is sorted
+    /// by <see cref="QueueWeight"/> whose primary key is <c>JoinTimeMs</c>, traversal is already sorted.
+    /// </summary>
+    public long[] SnapshotSortedJoinTimesMs()
+    {
+        if (_ordered.Count == 0)
+        {
+            return Array.Empty<long>();
+        }
+
+        var result = new long[_ordered.Count];
+        var index = 0;
+        foreach (var entry in _ordered)
+        {
+            result[index++] = entry.Weight.JoinTimeMs;
+        }
+
+        return result;
+    }
+
     private sealed class Entry : IComparable<Entry>
     {
         public Entry(QueueWeight weight, WaitingRoomTicket ticket)
