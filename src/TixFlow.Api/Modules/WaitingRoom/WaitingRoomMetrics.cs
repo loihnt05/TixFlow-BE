@@ -49,6 +49,26 @@ internal static class WaitingRoomMetrics
         "tixflow_waiting_room_forecast_evaluations_total",
         "One-minute shadow forecasts compared with observed join traffic.");
 
+    public static readonly Gauge DvwrEffectiveDesiredUsers = Metrics.CreateGauge(
+        "tixflow_dvwr_effective_desired_users",
+        "Sum of effective TAG desired_user_count across active DVWR sessions.");
+
+    public static readonly Gauge DvwrRecommendedDesiredUsers = Metrics.CreateGauge(
+        "tixflow_dvwr_recommended_desired_users",
+        "Sum of AI-recommended TAG desired_user_count across active DVWR sessions.");
+
+    public static readonly Gauge DvwrFastPathSlots = Metrics.CreateGauge(
+        "tixflow_dvwr_fast_path_slots",
+        "Sum of effective fast-path user slots allocated across active DVWR sessions.");
+
+    public static readonly Gauge DvwrHighSurgeSessions = Metrics.CreateGauge(
+        "tixflow_dvwr_high_surge_sessions",
+        "Number of active DVWR sessions currently classified in HighSurge traffic regime.");
+
+    public static readonly Counter DvwrAiFallbacks = Metrics.CreateCounter(
+        "tixflow_dvwr_ai_fallbacks_total",
+        "Total DVWR AI control evaluations that fell back safely to the deterministic controller.");
+
     public static void ResetShadowMetrics()
     {
         ForecastJoins.Set(0);

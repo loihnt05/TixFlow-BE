@@ -79,6 +79,7 @@ internal static class ApiServiceRegistration
             client.Timeout = TimeSpan.FromSeconds(10));
         services.AddSingleton<DistributedPassIntentLedger>();
         services.AddSingleton<IDistributedWaitingRoomRouter, DistributedWaitingRoomRouter>();
+        services.AddSingleton<DistributedTrafficRegulatorService>();
         services.AddHttpClient("Turnstile", client => client.Timeout = TimeSpan.FromSeconds(5));
         services.AddSingleton<ITurnstileVerifier, TurnstileVerifier>();
 

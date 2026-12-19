@@ -125,13 +125,30 @@ public static class ClusterClientEndpoints
 
         group.MapPost("/sessions/{sessionId:guid}/policy", (Guid sessionId, ClusterPolicyUpdateRequestDto request, ClusterSessionManager sessions) =>
         {
-            if (sessionId == Guid.Empty || request.DesiredUserCount < 0)
+            if (sessionId == Guid.Empty
+                || request.DesiredUserCount < 0
+                || request.FastPathSlotBudget is < 0
+                || request.RefreshIntervalMs is < 100)
             {
                 return Results.BadRequest(new { error = "INVALID_POLICY_UPDATE" });
             }
 
             var session = sessions.GetOrCreateSession(sessionId, request.DesiredUserCount);
-            session.UpdateDesiredUserCount(request.DesiredUserCount);
+            if (request.FastPathSlotBudget.HasValue
+                || request.RefreshIntervalMs.HasValue
+                || request.TrafficRegime.HasValue)
+            {
+                session.UpdateControlPolicy(
+                    request.DesiredUserCount,
+                    request.FastPathSlotBudget ?? 0,
+                    request.RefreshIntervalMs,
+                    request.TrafficRegime);
+            }
+            else
+            {
+                session.UpdateDesiredUserCount(request.DesiredUserCount);
+            }
+
             return Results.Ok(session.GetStatusSnapshot());
         });
 

@@ -7,6 +7,7 @@ using TixFlow.Domain.Booking;
 using TixFlow.Domain.Events;
 using TixFlow.Domain.WaitingRoom;
 using TixFlow.Infrastructure.Persistence;
+using TixFlow.WaitingRoom.Core.Protocol;
 
 namespace TixFlow.Api.Modules.WaitingRoom;
 
@@ -55,11 +56,7 @@ public sealed class WaitingRoomController(
                     {
                         if (sample == 0)
                         {
-                            var router = scope.ServiceProvider.GetRequiredService<IDistributedWaitingRoomRouter>();
-                            foreach (WaitingRoomPolicySnapshot policy in active)
-                            {
-                                await router.SyncPolicyAsync(policy.EventSessionId, policy.MaxConcurrentAdmissions, stoppingToken);
-                            }
+                            await ProcessDistributedPoliciesAsync(scope.ServiceProvider, db, active, stoppingToken);
                         }
                     }
                     else
@@ -119,6 +116,65 @@ public sealed class WaitingRoomController(
                 db.EventSessions.Any(session => session.Id == policy.EventSessionId
                     && session.Status == SessionStatus.OnSale && session.Event.Status == EventStatus.Published)))
             .ToListAsync(stoppingToken);
+
+    private async Task ProcessDistributedPoliciesAsync(
+        IServiceProvider services,
+        TixFlowDbContext db,
+        WaitingRoomPolicySnapshot[] active,
+        CancellationToken stoppingToken)
+    {
+        var router = services.GetRequiredService<IDistributedWaitingRoomRouter>();
+        var regulator = services.GetRequiredService<DistributedTrafficRegulatorService>();
+        regulator.PruneInactive(active.Select(p => p.EventSessionId).ToHashSet());
+
+        if (active.Length == 0)
+        {
+            WaitingRoomMetrics.DvwrEffectiveDesiredUsers.Set(0);
+            WaitingRoomMetrics.DvwrRecommendedDesiredUsers.Set(0);
+            WaitingRoomMetrics.DvwrFastPathSlots.Set(0);
+            WaitingRoomMetrics.DvwrHighSurgeSessions.Set(0);
+            return;
+        }
+
+        WorkerHealth? worker = null;
+        double dbProbeMs = 0;
+        if (active.Any(policy => policy.AdaptiveEnabled))
+        {
+            var timer = Stopwatch.StartNew();
+            worker = await AdmissionWorkerProbe.ReadAsync(db, stoppingToken);
+            dbProbeMs = timer.Elapsed.TotalMilliseconds;
+        }
+
+        var sumEffective = 0;
+        var sumRecommended = 0;
+        var sumFastPath = 0;
+        var surgeCount = 0;
+
+        foreach (WaitingRoomPolicySnapshot policy in active)
+        {
+            var decision = await regulator.EvaluateAndSyncAsync(
+                policy,
+                router,
+                services,
+                worker,
+                dbProbeMs,
+                predictiveOptions.Value,
+                stoppingToken);
+
+            sumEffective += decision.EffectiveDesiredUsers;
+            sumRecommended += decision.RecommendedDesiredUsers;
+            sumFastPath += decision.EffectiveFastPathSlots;
+            if (decision.Regime == TrafficRegime.HighSurge)
+            {
+                surgeCount++;
+            }
+        }
+
+        WaitingRoomMetrics.DvwrEffectiveDesiredUsers.Set(sumEffective);
+        WaitingRoomMetrics.DvwrRecommendedDesiredUsers.Set(sumRecommended);
+        WaitingRoomMetrics.DvwrFastPathSlots.Set(sumFastPath);
+        WaitingRoomMetrics.DvwrHighSurgeSessions.Set(surgeCount);
+    }
 
     private async Task ProcessPoliciesAsync(
         IServiceProvider services,

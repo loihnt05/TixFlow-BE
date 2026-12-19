@@ -54,9 +54,11 @@ public sealed class SessionWaitingRoomInstance
             clock,
             transport,
             desiredUserCountOverride ?? options.DefaultDesiredUserCount,
-            options.IncludeUnclaimedEvictedInActiveCount);
+            options.IncludeUnclaimedEvictedInActiveCount,
+            options.TicketRefreshIntervalMs);
         _swim = new SwimFaultDetector(selfId, clock, random, transport, options.FaultDetectionTimeoutMs);
         _membership = new MembershipEngine(_qpid, _swim, transport, _tag);
+        _tag.SetClusterMembersProvider(() => _membership.CurrentTree.Nodes);
     }
 
     public EventSessionKey SessionId { get; }
@@ -131,6 +133,18 @@ public sealed class SessionWaitingRoomInstance
         }
     }
 
+    public void UpdateControlPolicy(
+        int desiredUserCount,
+        int fastPathSlotBudget,
+        int? refreshIntervalMs = null,
+        TrafficRegime? trafficRegime = null)
+    {
+        lock (_gate)
+        {
+            _tag.UpdateControlPolicy(desiredUserCount, fastPathSlotBudget, refreshIntervalMs, trafficRegime);
+        }
+    }
+
     public ClusterJoinResponseDto HandleJoin(string subject, int? desiredUserCountOverride = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(subject);
@@ -149,16 +163,51 @@ public sealed class SessionWaitingRoomInstance
 
             var now = _clock.NowUnixMs;
             var ticketId = _random.NextTicketIdentifier();
+
+            // DVWR-P7B (Koopmans Sec. 9.2): frictionless low-traffic bypass when local queue is
+            // empty and TAG has allocated a fast-path slot to this node.
+            if (_tag.TryConsumeFastPathSlot())
+            {
+                var passExpiryMs = now + _options.PassExpiryMs;
+                var fastPass = WaitingRoomPass.CreateFastPath(
+                    ticketId,
+                    SessionId,
+                    subject,
+                    SelfId,
+                    now,
+                    passExpiryMs);
+
+                _passes.RegisterOrRefresh(fastPass);
+                var signedPass = _signer.SignPass(fastPass);
+
+                return new ClusterJoinResponseDto(
+                    NodeId: SelfId.Value,
+                    QueueId: fastPass.Identifier.Value,
+                    EventSessionId: SessionId.Value,
+                    Status: "Admitted",
+                    FastPathGranted: true,
+                    SignedTicket: null,
+                    SignedPass: signedPass,
+                    PositionEstimate: 0,
+                    JoinTimeMs: now,
+                    NextRefreshTimeMs: now + _tag.EffectiveRefreshIntervalMs,
+                    ExpiresAtUnixMs: fastPass.ExpiryTimeMs,
+                    EstimatedWaitSeconds: 0,
+                    TrafficRegime: _tag.CurrentTrafficRegime);
+            }
+
             var clusterSize = Math.Max(1, _membership.CurrentTree.Nodes.Count);
-            var estimatedPos = (_qpid.LocalQueue.Count + 1) * clusterSize;
+            var estimatedPos = _tag.EstimatePositionForNewJoin(now, clusterSize);
+            var refreshIntervalMs = _tag.EffectiveRefreshIntervalMs;
+            var expiryDurationMs = Math.Max(_options.TicketExpiryMs, refreshIntervalMs * 3);
 
             var ticket = new WaitingRoomTicket(
                 Identifier: ticketId,
                 EventSessionId: SessionId,
                 Subject: subject,
                 JoinTimeMs: now,
-                NextRefreshTimeMs: now + _options.TicketRefreshIntervalMs,
-                ExpiryTimeMs: now + _options.TicketExpiryMs,
+                NextRefreshTimeMs: now + refreshIntervalMs,
+                ExpiryTimeMs: now + expiryDurationMs,
                 NodeId: SelfId,
                 PreviousPositionEstimate: estimatedPos,
                 EvictionTimeMs: null);
@@ -177,7 +226,9 @@ public sealed class SessionWaitingRoomInstance
                 PositionEstimate: estimatedPos,
                 JoinTimeMs: ticket.JoinTimeMs,
                 NextRefreshTimeMs: ticket.NextRefreshTimeMs,
-                ExpiresAtUnixMs: ticket.ExpiryTimeMs);
+                ExpiresAtUnixMs: ticket.ExpiryTimeMs,
+                EstimatedWaitSeconds: _tag.EstimateWaitSeconds(estimatedPos),
+                TrafficRegime: _tag.CurrentTrafficRegime);
         }
     }
 
@@ -200,13 +251,15 @@ public sealed class SessionWaitingRoomInstance
             }
 
             var ticket = verification.Value;
+            var refreshIntervalMs = _tag.EffectiveRefreshIntervalMs;
+            var expiryDurationMs = Math.Max(_options.TicketExpiryMs, refreshIntervalMs * 3);
 
             // 1. Ticket already evicted on this node -> signal CanLeave so Interface exchanges for Pass.
             if (_qpid.EvictedTickets.TryGetValue(ticket.Identifier, out var evicted))
             {
                 var refreshedEvicted = ticket.WithRefresh(
-                    nextRefreshTimeMs: now + _options.TicketRefreshIntervalMs,
-                    expiryTimeMs: now + _options.TicketExpiryMs,
+                    nextRefreshTimeMs: now + refreshIntervalMs,
+                    expiryTimeMs: now + expiryDurationMs,
                     nodeId: SelfId,
                     currentPositionEstimate: 0,
                     evictionTimeMs: evicted.EvictionTimeMs);
@@ -221,21 +274,20 @@ public sealed class SessionWaitingRoomInstance
                     NextRefreshTimeMs: refreshedEvicted.NextRefreshTimeMs,
                     ExpiresAtUnixMs: refreshedEvicted.ExpiryTimeMs,
                     CanLeave: true,
-                    RequeuedOnFailover: false), TokenVerificationError.None);
+                    RequeuedOnFailover: false,
+                    EstimatedWaitSeconds: 0,
+                    TrafficRegime: _tag.CurrentTrafficRegime), TokenVerificationError.None);
             }
 
             var clusterSize = Math.Max(1, _membership.CurrentTree.Nodes.Count);
-            var localPos = _qpid.LocalQueue.Count <= 128
-                ? _qpid.LocalQueue.GetLocalPosition(ticket.Identifier) ?? Math.Max(1, _qpid.LocalQueue.Count)
-                : Math.Max(1, _qpid.LocalQueue.Count);
-            var rawEstimate = localPos * clusterSize;
+            var rawEstimate = _tag.EstimateGlobalPosition(ticket, clusterSize);
 
             // 2. Present in local queue -> refresh expiry in place.
             if (_qpid.LocalQueue.Contains(ticket.Identifier))
             {
                 var refreshed = ticket.WithRefresh(
-                    nextRefreshTimeMs: now + _options.TicketRefreshIntervalMs,
-                    expiryTimeMs: now + _options.TicketExpiryMs,
+                    nextRefreshTimeMs: now + refreshIntervalMs,
+                    expiryTimeMs: now + expiryDurationMs,
                     nodeId: SelfId,
                     currentPositionEstimate: rawEstimate,
                     evictionTimeMs: null);
@@ -251,13 +303,15 @@ public sealed class SessionWaitingRoomInstance
                     NextRefreshTimeMs: refreshed.NextRefreshTimeMs,
                     ExpiresAtUnixMs: refreshed.ExpiryTimeMs,
                     CanLeave: false,
-                    RequeuedOnFailover: false), TokenVerificationError.None);
+                    RequeuedOnFailover: false,
+                    EstimatedWaitSeconds: _tag.EstimateWaitSeconds(refreshed.PreviousPositionEstimate),
+                    TrafficRegime: _tag.CurrentTrafficRegime), TokenVerificationError.None);
             }
 
             // 3. Not found locally -> transparent failover re-queue preserving cryptographically signed JoinTimeMs!
             var requeued = ticket.WithRefresh(
-                nextRefreshTimeMs: now + _options.TicketRefreshIntervalMs,
-                expiryTimeMs: now + _options.TicketExpiryMs,
+                nextRefreshTimeMs: now + refreshIntervalMs,
+                expiryTimeMs: now + expiryDurationMs,
                 nodeId: SelfId,
                 currentPositionEstimate: rawEstimate,
                 evictionTimeMs: null);
@@ -273,7 +327,9 @@ public sealed class SessionWaitingRoomInstance
                 NextRefreshTimeMs: requeued.NextRefreshTimeMs,
                 ExpiresAtUnixMs: requeued.ExpiryTimeMs,
                 CanLeave: false,
-                RequeuedOnFailover: true), TokenVerificationError.None);
+                RequeuedOnFailover: true,
+                EstimatedWaitSeconds: _tag.EstimateWaitSeconds(requeued.PreviousPositionEstimate),
+                TrafficRegime: _tag.CurrentTrafficRegime), TokenVerificationError.None);
         }
     }
 
@@ -382,7 +438,7 @@ public sealed class SessionWaitingRoomInstance
                 case SwimPingMessage or SwimAckMessage:
                     _swim.HandleMessage(message);
                     break;
-                case TagAggregateRequestMessage or TagAggregateResponseMessage:
+                case TagAggregateRequestMessage or TagAggregateResponseMessage or TagDisseminationMessage:
                     _tag.HandleMessage(message);
                     break;
                 case QpidUpdateMessage qpidUpdate:
@@ -440,6 +496,7 @@ public sealed class SessionWaitingRoomInstance
         lock (_gate)
         {
             var now = _clock.NowUnixMs;
+            var snapshot = _tag.LatestClusterSnapshot;
             return new SessionStatusDto(
                 EventSessionId: SessionId.Value,
                 NodeId: SelfId.Value,
@@ -454,7 +511,14 @@ public sealed class SessionWaitingRoomInstance
                 EvictedCount: _qpid.EvictedTickets.Count,
                 ActivePassCount: _passes.CountActive(now),
                 DesiredUserCount: _tag.DesiredUserCount,
-                ConflictRebuildCount: _membership.ConflictRebuildCount);
+                ConflictRebuildCount: _membership.ConflictRebuildCount,
+                AvailableFastPathSlots: _tag.AvailableFastPathSlots,
+                FastPathSlotBudget: _tag.FastPathSlotBudget,
+                EffectiveRefreshIntervalMs: _tag.EffectiveRefreshIntervalMs,
+                TrafficRegime: _tag.CurrentTrafficRegime,
+                ObservedEvictionRatePerSecond: _tag.ObservedEvictionRatePerSecond,
+                GlobalWaitingEstimate: snapshot?.GlobalCounts.WaitingQueueCount,
+                GlobalActiveEstimate: snapshot?.GlobalCounts.ActiveOnSiteCount);
         }
     }
 }

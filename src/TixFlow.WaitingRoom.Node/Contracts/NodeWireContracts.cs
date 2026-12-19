@@ -1,6 +1,7 @@
 using TixFlow.WaitingRoom.Core.Eviction;
 using TixFlow.WaitingRoom.Core.Membership;
 using TixFlow.WaitingRoom.Core.Primitives;
+using TixFlow.WaitingRoom.Core.Protocol;
 using TixFlow.WaitingRoom.Core.Qpid;
 using TixFlow.WaitingRoom.Core.Queue;
 
@@ -57,19 +58,92 @@ public sealed record TagAggregateRequestDto(
         => new(new NodeId(SenderNodeId), Iteration, new NodeId(InitiatorRootNodeId));
 }
 
+public sealed record JoinTimeHistogramDto(
+    long MinJoinTimeMs,
+    long MaxJoinTimeMs,
+    int TotalCount,
+    int[] Buckets,
+    long[] HeadJoinTimesMs)
+{
+    public static JoinTimeHistogramDto FromCore(JoinTimeHistogram? histogram)
+    {
+        if (histogram is null || histogram.IsEmpty)
+        {
+            return new JoinTimeHistogramDto(0, 0, 0, Array.Empty<int>(), Array.Empty<long>());
+        }
+
+        return new JoinTimeHistogramDto(
+            histogram.MinJoinTimeMs,
+            histogram.MaxJoinTimeMs,
+            histogram.TotalCount,
+            histogram.Buckets.ToArray(),
+            histogram.HeadJoinTimesMs.ToArray());
+    }
+
+    public JoinTimeHistogram ToCore()
+        => TotalCount <= 0
+            ? JoinTimeHistogram.Empty
+            : new JoinTimeHistogram(MinJoinTimeMs, MaxJoinTimeMs, TotalCount, Buckets, HeadJoinTimesMs);
+}
+
 public sealed record TagAggregateResponseDto(
     Guid EventSessionId,
     uint SenderNodeId,
     long Iteration,
     int ActiveOnSiteCount,
     int WaitingQueueCount,
-    int UnclaimedEvictedCount)
+    int UnclaimedEvictedCount,
+    JoinTimeHistogramDto? Histogram = null,
+    long DispatchedDeleteMins = 0,
+    long CompletedDeleteMins = 0)
 {
     public TagAggregateResponseMessage ToCore()
         => new(
             new NodeId(SenderNodeId),
             Iteration,
-            new TagAggregateCounts(ActiveOnSiteCount, WaitingQueueCount, UnclaimedEvictedCount));
+            new TagAggregateCounts(ActiveOnSiteCount, WaitingQueueCount, UnclaimedEvictedCount, DispatchedDeleteMins, CompletedDeleteMins),
+            Histogram?.ToCore());
+}
+
+public sealed record TagDisseminationDto(
+    Guid EventSessionId,
+    uint SenderNodeId,
+    long Iteration,
+    int ActiveOnSiteCount,
+    int WaitingQueueCount,
+    int UnclaimedEvictedCount,
+    JoinTimeHistogramDto? Histogram,
+    double ObservedEvictionRatePerSecond,
+    int TotalFastPathSlots,
+    Dictionary<uint, int>? FastPathSlotAllocations,
+    int EffectiveRefreshIntervalMs,
+    TrafficRegime TrafficRegime)
+{
+    public TagDisseminationMessage ToCore()
+    {
+        var allocations = new Dictionary<NodeId, int>();
+        if (FastPathSlotAllocations is not null)
+        {
+            foreach (var (nodeId, slots) in FastPathSlotAllocations)
+            {
+                if (nodeId > 0 && slots > 0)
+                {
+                    allocations[new NodeId(nodeId)] = slots;
+                }
+            }
+        }
+
+        return new TagDisseminationMessage(
+            new NodeId(SenderNodeId),
+            Iteration,
+            new TagAggregateCounts(ActiveOnSiteCount, WaitingQueueCount, UnclaimedEvictedCount),
+            Histogram?.ToCore() ?? JoinTimeHistogram.Empty,
+            ObservedEvictionRatePerSecond,
+            TotalFastPathSlots,
+            allocations,
+            EffectiveRefreshIntervalMs,
+            TrafficRegime);
+    }
 }
 
 public sealed record SwimPingDto(
@@ -148,7 +222,9 @@ public sealed record ClusterJoinResponseDto(
     int? PositionEstimate,
     long JoinTimeMs,
     long NextRefreshTimeMs,
-    long ExpiresAtUnixMs);
+    long ExpiresAtUnixMs,
+    int? EstimatedWaitSeconds = null,
+    TrafficRegime TrafficRegime = TrafficRegime.Normal);
 
 public sealed record ClusterCheckInRequestDto(
     string SignedTicket,
@@ -165,7 +241,9 @@ public sealed record ClusterCheckInResponseDto(
     long NextRefreshTimeMs,
     long ExpiresAtUnixMs,
     bool CanLeave,
-    bool RequeuedOnFailover);
+    bool RequeuedOnFailover,
+    int? EstimatedWaitSeconds = null,
+    TrafficRegime TrafficRegime = TrafficRegime.Normal);
 
 public sealed record ClusterLeaveRequestDto(
     string SignedTicket,
@@ -208,7 +286,10 @@ public sealed record ClusterPassReleaseResponseDto(
     bool Released);
 
 public sealed record ClusterPolicyUpdateRequestDto(
-    int DesiredUserCount);
+    int DesiredUserCount,
+    int? FastPathSlotBudget = null,
+    int? RefreshIntervalMs = null,
+    TrafficRegime? TrafficRegime = null);
 
 public sealed record SessionStatusDto(
     Guid EventSessionId,
@@ -224,7 +305,14 @@ public sealed record SessionStatusDto(
     int EvictedCount,
     int ActivePassCount,
     int DesiredUserCount,
-    int ConflictRebuildCount);
+    int ConflictRebuildCount,
+    int AvailableFastPathSlots = 0,
+    int FastPathSlotBudget = 0,
+    int EffectiveRefreshIntervalMs = 3_000,
+    TrafficRegime TrafficRegime = TrafficRegime.Normal,
+    double ObservedEvictionRatePerSecond = 0d,
+    int? GlobalWaitingEstimate = null,
+    int? GlobalActiveEstimate = null);
 
 public sealed record NodeClusterStatusDto(
     uint NodeId,

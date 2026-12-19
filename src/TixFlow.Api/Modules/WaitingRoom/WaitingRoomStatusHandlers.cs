@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using StackExchange.Redis;
 using TixFlow.Api.Authentication;
 using TixFlow.Application.WaitingRoom;
 using TixFlow.Domain.Booking;
@@ -41,7 +42,8 @@ internal static class WaitingRoomStatusHandlers
 
         if (engineOptions.Value.IsDistributed)
         {
-            return await HandleDistributedStatusAsync(context, subject, services, saleState, db, ct);
+            return await HandleDistributedStatusAsync(
+                context, subject, services, saleState, db, predictiveOptions.Value, trafficStore, ct);
         }
 
         if (!queueId.HasValue || queueId.Value == Guid.Empty) return Problem(400, "QUEUE_ID_REQUIRED");
@@ -239,6 +241,8 @@ internal static class WaitingRoomStatusHandlers
         IServiceProvider services,
         WaitingRoomSaleStateCache saleState,
         TixFlowDbContext db,
+        PredictiveAdmissionOptions predictiveOptions,
+        PredictiveTrafficStore trafficStore,
         CancellationToken ct)
     {
         string? signedTicket = context.Request.Headers[TicketHeaderName].FirstOrDefault();
@@ -270,6 +274,12 @@ internal static class WaitingRoomStatusHandlers
             return Problem(401, "TICKET_INVALID");
         }
 
+        if (predictiveOptions.ShadowEnabled)
+        {
+            try { await trafficStore.RecordStatusAsync(result.EventSessionId, ct); }
+            catch (Exception ex) when (ex is RedisException or TimeoutException) { /* Best-effort telemetry; DVWR stays No-SPOF. */ }
+        }
+
         WaitingRoomSaleSnapshot saleSnapshot = await saleState.GetSnapshotAsync(result.EventSessionId, db, ct);
         if (saleSnapshot.IsClosed != false)
         {
@@ -290,16 +300,17 @@ internal static class WaitingRoomStatusHandlers
                     ticket = result.SignedTicket,
                     nodeId = result.NodeId,
                     requeuedOnFailover = result.RequeuedOnFailover,
+                    trafficRegime = result.TrafficRegime.ToString(),
                     engine = nameof(WaitingRoomEngineMode.DistributedQpid)
                 }
             });
         }
 
         int? estimatedWaitSeconds = result.Status == "Waiting" && saleSnapshot.PolicyState == WaitingRoomPolicyState.Active
-            ? WaitingRoomEstimates.EstimateWaitSeconds(result.PositionEstimate, saleSnapshot.MaxGrantsPerSecond)
+            ? result.EstimatedWaitSeconds ?? WaitingRoomEstimates.EstimateWaitSeconds(result.PositionEstimate, saleSnapshot.MaxGrantsPerSecond)
             : null;
         var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        var pollAfterMs = Math.Clamp((int)(result.NextRefreshTimeMs - nowMs), 500, 5000);
+        var pollAfterMs = Math.Clamp((int)(result.NextRefreshTimeMs - nowMs), 500, 8000);
 
         return Results.Ok(new
         {
@@ -317,6 +328,7 @@ internal static class WaitingRoomStatusHandlers
                 ticket = result.SignedTicket,
                 nodeId = result.NodeId,
                 requeuedOnFailover = result.RequeuedOnFailover,
+                trafficRegime = result.TrafficRegime.ToString(),
                 engine = nameof(WaitingRoomEngineMode.DistributedQpid)
             }
         });

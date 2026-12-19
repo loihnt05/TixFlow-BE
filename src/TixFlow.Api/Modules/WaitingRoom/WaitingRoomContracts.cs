@@ -43,7 +43,11 @@ public sealed record WaitingRoomJoinData(
     int? EstimatedWaitSeconds = null,
     string? Ticket = null,
     uint? NodeId = null,
-    string? Engine = null);
+    string? Engine = null,
+    string? AdmissionToken = null,
+    long? ExpiresAtUnixMs = null,
+    bool? FastPathGranted = null,
+    string? TrafficRegime = null);
 
 public sealed record WaitingRoomStatusData(
     Guid QueueId,
@@ -58,7 +62,8 @@ public sealed record WaitingRoomStatusData(
     string? Ticket = null,
     uint? NodeId = null,
     bool? RequeuedOnFailover = null,
-    string? Engine = null);
+    string? Engine = null,
+    string? TrafficRegime = null);
 
 public sealed record WaitingRoomLeaveData(
     Guid TicketId,

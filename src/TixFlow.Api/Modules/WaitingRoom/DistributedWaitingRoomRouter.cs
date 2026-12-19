@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.Extensions.Options;
 using TixFlow.WaitingRoom.Core.Primitives;
 using TixFlow.WaitingRoom.Core.Protocol;
@@ -22,7 +24,9 @@ public sealed record DistributedJoinResult(
     int? PositionEstimate,
     long JoinTimeMs,
     long NextRefreshTimeMs,
-    long ExpiresAtUnixMs);
+    long ExpiresAtUnixMs,
+    int? EstimatedWaitSeconds = null,
+    TrafficRegime TrafficRegime = TrafficRegime.Normal);
 
 public sealed record DistributedCheckInResult(
     uint NodeId,
@@ -36,7 +40,16 @@ public sealed record DistributedCheckInResult(
     bool CanLeave,
     bool RequeuedOnFailover,
     string? AdmissionPass,
-    long? PassExpiresAtUnixMs);
+    long? PassExpiresAtUnixMs,
+    int? EstimatedWaitSeconds = null,
+    TrafficRegime TrafficRegime = TrafficRegime.Normal);
+
+public sealed record DistributedClusterSessionSnapshot(
+    int QueueDepth,
+    int ActiveOnSiteCount,
+    int AvailableFastPathSlots,
+    double ObservedEvictionRatePerSecond,
+    int RespondingNodes);
 
 public sealed record DistributedLeaveResult(
     uint NodeId,
@@ -87,7 +100,17 @@ public interface IDistributedWaitingRoomRouter
 
     Task ReleasePassAsync(Guid ticketId, Guid eventSessionId, uint? preferredNodeId, CancellationToken ct);
 
-    Task SyncPolicyAsync(Guid eventSessionId, int desiredUserCount, CancellationToken ct);
+    Task SyncPolicyAsync(
+        Guid eventSessionId,
+        int desiredUserCount,
+        CancellationToken ct,
+        int fastPathSlotBudget = 0,
+        int? refreshIntervalMs = null,
+        TrafficRegime? trafficRegime = null);
+
+    Task<DistributedClusterSessionSnapshot?> GetClusterSessionSnapshotAsync(
+        Guid eventSessionId,
+        CancellationToken ct);
 }
 
 /// <summary>
@@ -100,6 +123,11 @@ public sealed class DistributedWaitingRoomRouter : IDistributedWaitingRoomRouter
 {
     public const string HttpClientName = "DvwrNodes";
     private const string ClusterSecretHeader = "X-Cluster-Secret";
+
+    private static readonly JsonSerializerOptions WireJsonOptions = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter() },
+    };
 
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly DistributedWaitingRoomOptions _options;
@@ -180,7 +208,9 @@ public sealed class DistributedWaitingRoomRouter : IDistributedWaitingRoomRouter
                         response.PositionEstimate,
                         response.JoinTimeMs,
                         response.NextRefreshTimeMs,
-                        response.ExpiresAtUnixMs);
+                        response.ExpiresAtUnixMs,
+                        response.EstimatedWaitSeconds,
+                        response.TrafficRegime);
                 }
             }
             catch (Exception ex) when (IsTransientNodeFailure(ex, ct))
@@ -257,7 +287,9 @@ public sealed class DistributedWaitingRoomRouter : IDistributedWaitingRoomRouter
                     checkIn.CanLeave,
                     checkIn.RequeuedOnFailover,
                     admissionPass,
-                    passExpiry), TokenVerificationError.None);
+                    passExpiry,
+                    checkIn.EstimatedWaitSeconds,
+                    checkIn.TrafficRegime), TokenVerificationError.None);
             }
             catch (Exception ex) when (IsTransientNodeFailure(ex, ct))
             {
@@ -317,7 +349,7 @@ public sealed class DistributedWaitingRoomRouter : IDistributedWaitingRoomRouter
             }
 
             response.EnsureSuccessStatusCode();
-            var leave = await response.Content.ReadFromJsonAsync<NodeLeaveWireResponse>(cts.Token);
+            var leave = await response.Content.ReadFromJsonAsync<NodeLeaveWireResponse>(WireJsonOptions, cts.Token);
             if (leave is null)
             {
                 throw new DistributedClusterUnavailableException("Empty Leave response from DVWR node.");
@@ -401,9 +433,19 @@ public sealed class DistributedWaitingRoomRouter : IDistributedWaitingRoomRouter
         }
     }
 
-    public async Task SyncPolicyAsync(Guid eventSessionId, int desiredUserCount, CancellationToken ct)
+    public async Task SyncPolicyAsync(
+        Guid eventSessionId,
+        int desiredUserCount,
+        CancellationToken ct,
+        int fastPathSlotBudget = 0,
+        int? refreshIntervalMs = null,
+        TrafficRegime? trafficRegime = null)
     {
-        var payload = new NodePolicyUpdateWireRequest(desiredUserCount);
+        var payload = new NodePolicyUpdateWireRequest(
+            desiredUserCount,
+            fastPathSlotBudget,
+            refreshIntervalMs,
+            trafficRegime);
         foreach (var nodeId in _nodes.Keys)
         {
             try
@@ -424,6 +466,84 @@ public sealed class DistributedWaitingRoomRouter : IDistributedWaitingRoomRouter
                 MarkUnhealthy(nodeId);
             }
         }
+    }
+
+    public async Task<DistributedClusterSessionSnapshot?> GetClusterSessionSnapshotAsync(
+        Guid eventSessionId,
+        CancellationToken ct)
+    {
+        var totalQueue = 0;
+        var totalActive = 0;
+        var totalFastPath = 0;
+        var observedRate = 0d;
+        var responding = 0;
+        int? globalQueue = null;
+        int? globalActive = null;
+
+        var client = _httpClientFactory.CreateClient(HttpClientName);
+        foreach (var nodeId in _nodes.Keys)
+        {
+            try
+            {
+                var uri = new Uri(_nodes[nodeId], $"cluster/sessions/{eventSessionId}/status");
+                using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+                if (!string.IsNullOrEmpty(_options.ClusterSecret))
+                {
+                    request.Headers.Add(ClusterSecretHeader, _options.ClusterSecret);
+                }
+
+                using var cts = CreateNodeTimeoutCts(ct);
+                using var response = await client.SendAsync(request, cts.Token);
+                if (response.StatusCode == HttpStatusCode.NotFound)
+                {
+                    MarkHealthy(nodeId);
+                    continue;
+                }
+
+                if (!response.IsSuccessStatusCode)
+                {
+                    continue;
+                }
+
+                var status = await response.Content.ReadFromJsonAsync<NodeSessionStatusWireResponse>(WireJsonOptions, cts.Token);
+                if (status is null)
+                {
+                    continue;
+                }
+
+                MarkHealthy(nodeId);
+                responding++;
+                totalQueue += status.LocalQueueCount;
+                totalActive += status.ActivePassCount;
+                totalFastPath += status.AvailableFastPathSlots;
+                observedRate = Math.Max(observedRate, status.ObservedEvictionRatePerSecond);
+                if (status.GlobalWaitingEstimate.HasValue)
+                {
+                    globalQueue = status.GlobalWaitingEstimate.Value;
+                }
+
+                if (status.GlobalActiveEstimate.HasValue)
+                {
+                    globalActive = status.GlobalActiveEstimate.Value;
+                }
+            }
+            catch (Exception ex) when (IsTransientNodeFailure(ex, ct))
+            {
+                MarkUnhealthy(nodeId);
+            }
+        }
+
+        if (responding == 0)
+        {
+            return null;
+        }
+
+        return new DistributedClusterSessionSnapshot(
+            QueueDepth: responding == _nodes.Count ? totalQueue : (globalQueue ?? totalQueue),
+            ActiveOnSiteCount: responding == _nodes.Count ? totalActive : (globalActive ?? totalActive),
+            AvailableFastPathSlots: totalFastPath,
+            ObservedEvictionRatePerSecond: observedRate,
+            RespondingNodes: responding);
     }
 
     private List<uint> GetOrderedCandidates(uint? preferredNodeId)
@@ -475,14 +595,14 @@ public sealed class DistributedWaitingRoomRouter : IDistributedWaitingRoomRouter
         using var cts = CreateNodeTimeoutCts(ct);
         using var response = await client.SendAsync(request, cts.Token);
         response.EnsureSuccessStatusCode();
-        return await response.Content.ReadFromJsonAsync<TResponse>(cts.Token);
+        return await response.Content.ReadFromJsonAsync<TResponse>(WireJsonOptions, cts.Token);
     }
 
     private HttpRequestMessage CreateJsonPost<TRequest>(Uri uri, TRequest payload)
     {
         var request = new HttpRequestMessage(HttpMethod.Post, uri)
         {
-            Content = JsonContent.Create(payload),
+            Content = JsonContent.Create(payload, options: WireJsonOptions),
         };
         if (!string.IsNullOrEmpty(_options.ClusterSecret))
         {
@@ -533,7 +653,9 @@ public sealed class DistributedWaitingRoomRouter : IDistributedWaitingRoomRouter
         int? PositionEstimate,
         long JoinTimeMs,
         long NextRefreshTimeMs,
-        long ExpiresAtUnixMs);
+        long ExpiresAtUnixMs,
+        int? EstimatedWaitSeconds = null,
+        TrafficRegime TrafficRegime = TrafficRegime.Normal);
 
     private sealed record NodeCheckInWireRequest(string SignedTicket, Guid EventSessionId, string Subject);
 
@@ -547,7 +669,9 @@ public sealed class DistributedWaitingRoomRouter : IDistributedWaitingRoomRouter
         long NextRefreshTimeMs,
         long ExpiresAtUnixMs,
         bool CanLeave,
-        bool RequeuedOnFailover);
+        bool RequeuedOnFailover,
+        int? EstimatedWaitSeconds = null,
+        TrafficRegime TrafficRegime = TrafficRegime.Normal);
 
     private sealed record NodeLeaveWireRequest(string SignedTicket, Guid EventSessionId, string Subject);
 
@@ -569,5 +693,17 @@ public sealed class DistributedWaitingRoomRouter : IDistributedWaitingRoomRouter
 
     private sealed record NodePassReleaseWireResponse(bool Released);
 
-    private sealed record NodePolicyUpdateWireRequest(int DesiredUserCount);
+    private sealed record NodePolicyUpdateWireRequest(
+        int DesiredUserCount,
+        int? FastPathSlotBudget = null,
+        int? RefreshIntervalMs = null,
+        TrafficRegime? TrafficRegime = null);
+
+    private sealed record NodeSessionStatusWireResponse(
+        int LocalQueueCount,
+        int ActivePassCount,
+        int AvailableFastPathSlots = 0,
+        double ObservedEvictionRatePerSecond = 0d,
+        int? GlobalWaitingEstimate = null,
+        int? GlobalActiveEstimate = null);
 }

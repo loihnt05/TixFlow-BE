@@ -62,6 +62,13 @@ public static class InternalClusterEndpoints
             return Results.NoContent();
         });
 
+        group.MapPost("/tag/disseminate", (TagDisseminationDto dto, ClusterSessionManager sessions) =>
+        {
+            var session = sessions.GetOrCreateSession(dto.EventSessionId);
+            session.HandleClusterMessage(dto.ToCore());
+            return Results.NoContent();
+        });
+
         group.MapPost("/swim/ping", (SwimPingDto dto, ClusterSessionManager sessions) =>
         {
             var session = sessions.GetOrCreateSession(dto.EventSessionId);

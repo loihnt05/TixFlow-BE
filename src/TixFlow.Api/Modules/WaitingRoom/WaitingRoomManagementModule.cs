@@ -29,7 +29,51 @@ public static class WaitingRoomManagementModule
         group.MapGet("/decisions", AdmissionDecisionQueryHandler.DecisionsAsync)
             .WithSummary("Read recent adaptive admission decisions and their signals")
             .Produces(200).Produces(404);
+        group.MapGet("/ai-control", GetAiControlAsync)
+            .WithSummary("Read the latest DVWR AI traffic regime classification and bounded control decision")
+            .Produces(200).Produces(404);
         return endpoints;
+    }
+
+    private static async Task<IResult> GetAiControlAsync(
+        Guid sessionId,
+        HttpContext context,
+        TixFlowDbContext db,
+        DistributedTrafficRegulatorService regulator,
+        CancellationToken ct)
+    {
+        if (!await CanManageAsync(sessionId, context, db, ct)) return Problem(404, "SESSION_NOT_FOUND");
+        var decision = regulator.GetLatestDecision(sessionId);
+        return Results.Ok(new
+        {
+            data = decision is null
+                ? null
+                : new
+                {
+                    eventSessionId = sessionId,
+                    decision.DecidedAtUnixMs,
+                    requestedMode = decision.RequestedMode.ToString(),
+                    effectiveMode = decision.EffectiveMode.ToString(),
+                    trafficRegime = decision.Regime.ToString(),
+                    health = decision.Health.ToString(),
+                    decision.FallbackToDeterministic,
+                    decision.DeterministicSafeTarget,
+                    decision.AiCandidateTarget,
+                    decision.RecommendedDesiredUsers,
+                    decision.EffectiveDesiredUsers,
+                    decision.RecommendedFastPathSlots,
+                    decision.EffectiveFastPathSlots,
+                    decision.RecommendedRefreshIntervalMs,
+                    decision.EffectiveRefreshIntervalMs,
+                    decision.RiskLevel,
+                    decision.ReasonCodes,
+                    decision.ModelVersion,
+                    decision.ForecastJoinsPerSecond1m,
+                    decision.ForecastHoldRps1m,
+                    decision.Confidence,
+                    decision.DataQuality,
+                }
+        });
     }
 
     private static async Task<IResult> GetAsync(Guid sessionId, HttpContext context,

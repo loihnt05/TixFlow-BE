@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Microsoft.Extensions.Options;
+using StackExchange.Redis;
 using TixFlow.Application.WaitingRoom;
 using TixFlow.Domain.WaitingRoom;
 using TixFlow.Infrastructure.Persistence;
@@ -61,9 +62,17 @@ internal static class WaitingRoomJoinHandler
                 sale.MaxConcurrentAdmissions,
                 ct);
 
-            int? distributedEta = joined.Status == "Waiting" && sale.PolicyState == WaitingRoomPolicyState.Active
-                ? WaitingRoomEstimates.EstimateWaitSeconds(joined.PositionEstimate, sale.MaxGrantsPerSecond)
-                : null;
+            if (predictiveOptions.Value.ShadowEnabled)
+            {
+                try { await trafficStore.RecordJoinAsync(request.EventSessionId, ct); }
+                catch (Exception ex) when (ex is RedisException or TimeoutException) { /* Best-effort telemetry; DVWR stays No-SPOF. */ }
+            }
+
+            int? distributedEta = joined.FastPathGranted
+                ? 0
+                : joined.Status == "Waiting" && sale.PolicyState == WaitingRoomPolicyState.Active
+                    ? joined.EstimatedWaitSeconds ?? WaitingRoomEstimates.EstimateWaitSeconds(joined.PositionEstimate, sale.MaxGrantsPerSecond)
+                    : null;
 
             return Results.Ok(new
             {
@@ -73,10 +82,13 @@ internal static class WaitingRoomJoinHandler
                     queueId = joined.QueueId,
                     status = joined.Status,
                     positionEstimate = joined.PositionEstimate,
-                    pollAfterMs = Math.Clamp((int)(joined.NextRefreshTimeMs - joined.JoinTimeMs), 500, 5000),
+                    pollAfterMs = Math.Clamp((int)(joined.NextRefreshTimeMs - joined.JoinTimeMs), 500, 8000),
                     estimatedWaitSeconds = distributedEta,
+                    expiresAtUnixMs = joined.ExpiresAtUnixMs,
                     ticket = joined.SignedTicket,
                     admissionToken = joined.SignedPass,
+                    fastPathGranted = joined.FastPathGranted,
+                    trafficRegime = joined.TrafficRegime.ToString(),
                     nodeId = joined.NodeId,
                     engine = nameof(WaitingRoomEngineMode.DistributedQpid)
                 }
