@@ -27,7 +27,26 @@ public sealed class DstBenchmarkExportTests
         var matrixReport = DstMatrixRunner.RunStandard27Matrix(seedsPerCell, passExpiryMs: 0);
 
         Assert.Equal(27, matrixReport.Cells.Count);
-        Assert.Equal(0, matrixReport.TotalInvariantViolations);
+        if (matrixReport.TotalInvariantViolations > 0)
+        {
+            var failingCells = matrixReport.Cells
+                .Where(c => c.TotalInvariantViolations > 0)
+                .Select(c => $"{c.Cell.CellId}(idx={c.Cell.CellIndex},v={c.TotalInvariantViolations})")
+                .ToArray();
+            var sampleCell = matrixReport.Cells.First(c => c.TotalInvariantViolations > 0).Cell;
+            var sampleMsg = "none";
+            for (var r = 0; r < seedsPerCell; r++)
+            {
+                var res = new DstSimulationEngine().Run(sampleCell.CreateConfig(SimulationMatrix.DeriveRunId(sampleCell.CellIndex, r)));
+                if (res.InvariantViolations.Count > 0)
+                {
+                    sampleMsg = $"cell={sampleCell.CellId} rep={r} seed={res.RunId} completed={res.Completed} timedOut={res.TimedOut} v={res.InvariantViolations.Count} first=[{string.Join(" || ", res.InvariantViolations.Take(3))}]";
+                    break;
+                }
+            }
+
+            Assert.Fail($"TotalViolations={matrixReport.TotalInvariantViolations} across [{string.Join(", ", failingCells)}]. Sample: {sampleMsg}");
+        }
         Assert.All(matrixReport.Cells, c =>
         {
             Assert.Equal(0, c.TotalInvariantViolations);

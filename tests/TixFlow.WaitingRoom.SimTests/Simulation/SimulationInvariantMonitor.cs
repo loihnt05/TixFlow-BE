@@ -13,18 +13,22 @@ namespace TixFlow.WaitingRoom.SimTests.Simulation;
 public sealed class SimulationInvariantMonitor
 {
     private readonly long _maxAllowedRecoveryWindowMs;
+    private readonly long _postMembershipSettleWindowMs;
     private readonly List<string> _violations = [];
     private readonly Dictionary<NodeId, MembershipEngine> _membershipScratch = new();
     private readonly Dictionary<NodeId, QpidNodeEngine> _qpidScratch = new();
 
     private bool _inRecoveryGraceWindow;
     private long _recoveryStartTickMs;
+    private long? _stableSingleRootSinceTickMs;
     private long _lastQuiescentCheckTickMs = -1;
 
-    public SimulationInvariantMonitor(long maxAllowedRecoveryWindowMs)
+    public SimulationInvariantMonitor(long maxAllowedRecoveryWindowMs, long postMembershipSettleWindowMs = 200)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxAllowedRecoveryWindowMs);
+        ArgumentOutOfRangeException.ThrowIfNegative(postMembershipSettleWindowMs);
         _maxAllowedRecoveryWindowMs = maxAllowedRecoveryWindowMs;
+        _postMembershipSettleWindowMs = postMembershipSettleWindowMs;
     }
 
     public IReadOnlyList<string> Violations => _violations;
@@ -52,6 +56,8 @@ public sealed class SimulationInvariantMonitor
             _inRecoveryGraceWindow = true;
             _recoveryStartTickMs = currentTickMs;
         }
+
+        _stableSingleRootSinceTickMs = null;
     }
 
     /// <summary>
@@ -106,16 +112,26 @@ public sealed class SimulationInvariantMonitor
         {
             if (allInitialized && rootCount <= 1 && HasMembershipConverged(liveNodes))
             {
-                var recoveryDuration = currentTickMs - _recoveryStartTickMs;
-                if (recoveryDuration > MaxObservedRecoveryWindowMs)
-                {
-                    MaxObservedRecoveryWindowMs = recoveryDuration;
-                }
+                _stableSingleRootSinceTickMs ??= currentTickMs;
 
-                _inRecoveryGraceWindow = false;
+                // Wait for post-membership FindRoot/Update propagation across the spanning tree
+                // (Koopmans Sec. 4.7.3) before closing the recovery grace window.
+                if (!network.HasInFlightStructuralMessages
+                    || (currentTickMs - _stableSingleRootSinceTickMs.Value) >= _postMembershipSettleWindowMs)
+                {
+                    var recoveryDuration = currentTickMs - _recoveryStartTickMs;
+                    if (recoveryDuration > MaxObservedRecoveryWindowMs)
+                    {
+                        MaxObservedRecoveryWindowMs = recoveryDuration;
+                    }
+
+                    _inRecoveryGraceWindow = false;
+                    _stableSingleRootSinceTickMs = null;
+                }
             }
             else
             {
+                _stableSingleRootSinceTickMs = null;
                 var elapsed = currentTickMs - _recoveryStartTickMs;
                 if (elapsed > _maxAllowedRecoveryWindowMs)
                 {
