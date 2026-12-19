@@ -21,6 +21,7 @@ internal static class WaitingRoomJoinHandler
         IOptions<WaitingRoomAbuseOptions> abuseOptions,
         IOptions<TurnstileOptions> turnstile,
         IOptions<PredictiveAdmissionOptions> predictiveOptions,
+        IOptions<WaitingRoomEngineOptions> engineOptions,
         PredictiveTrafficStore trafficStore,
         CancellationToken ct)
     {
@@ -50,6 +51,37 @@ internal static class WaitingRoomJoinHandler
             abuseOptions.Value, turnstile.Value, ct);
         if (abuseError is not null) return abuseError;
         double abuseMs = timer?.Elapsed.TotalMilliseconds ?? 0;
+
+        if (engineOptions.Value.IsDistributed)
+        {
+            var router = services.GetRequiredService<IDistributedWaitingRoomRouter>();
+            var joined = await router.JoinAsync(
+                request.EventSessionId,
+                subject,
+                sale.MaxConcurrentAdmissions,
+                ct);
+
+            int? distributedEta = joined.Status == "Waiting" && sale.PolicyState == WaitingRoomPolicyState.Active
+                ? WaitingRoomEstimates.EstimateWaitSeconds(joined.PositionEstimate, sale.MaxGrantsPerSecond)
+                : null;
+
+            return Results.Ok(new
+            {
+                data = new
+                {
+                    mode = joined.FastPathGranted ? "Direct" : "Waiting",
+                    queueId = joined.QueueId,
+                    status = joined.Status,
+                    positionEstimate = joined.PositionEstimate,
+                    pollAfterMs = Math.Clamp((int)(joined.NextRefreshTimeMs - joined.JoinTimeMs), 500, 5000),
+                    estimatedWaitSeconds = distributedEta,
+                    ticket = joined.SignedTicket,
+                    admissionToken = joined.SignedPass,
+                    nodeId = joined.NodeId,
+                    engine = nameof(WaitingRoomEngineMode.DistributedQpid)
+                }
+            });
+        }
 
         IWaitingRoomStore store = services.GetRequiredService<IWaitingRoomStore>();
         timer?.Restart();

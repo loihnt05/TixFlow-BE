@@ -30,6 +30,8 @@ internal static class WaitingRoomHttpHelpers
 
 internal sealed record JoinRequest(Guid EventSessionId);
 
+internal sealed record LeaveQueueRequest(Guid EventSessionId, string? Ticket = null);
+
 public sealed record WaitingRoomResponse<T>(T Data);
 
 public sealed record WaitingRoomJoinData(
@@ -38,7 +40,10 @@ public sealed record WaitingRoomJoinData(
     string? Status,
     long? PositionEstimate,
     int? PollAfterMs,
-    int? EstimatedWaitSeconds = null);
+    int? EstimatedWaitSeconds = null,
+    string? Ticket = null,
+    uint? NodeId = null,
+    string? Engine = null);
 
 public sealed record WaitingRoomStatusData(
     Guid QueueId,
@@ -49,7 +54,18 @@ public sealed record WaitingRoomStatusData(
     Guid? GrantId,
     int PollAfterMs,
     string? AdmissionToken,
-    int? EstimatedWaitSeconds = null);
+    int? EstimatedWaitSeconds = null,
+    string? Ticket = null,
+    uint? NodeId = null,
+    bool? RequeuedOnFailover = null,
+    string? Engine = null);
+
+public sealed record WaitingRoomLeaveData(
+    Guid TicketId,
+    Guid EventSessionId,
+    uint NodeId,
+    string AdmissionToken,
+    long ExpiresAtUnixMs);
 
 public sealed record WaitingRoomProblem(
     string? Type,

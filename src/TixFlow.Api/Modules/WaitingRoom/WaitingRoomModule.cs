@@ -15,7 +15,7 @@ public static class WaitingRoomModule
         {
             context.HttpContext.Response.Headers.CacheControl = "no-store";
             try { return await next(context); }
-            catch (Exception exception) when (exception is RedisException or TimeoutException)
+            catch (Exception exception) when (exception is RedisException or TimeoutException or DistributedClusterUnavailableException)
             {
                 context.HttpContext.Response.Headers.RetryAfter = "3";
                 return Problem(503, "WAITING_ROOM_UNAVAILABLE", true);
@@ -38,6 +38,14 @@ public static class WaitingRoomModule
             .Produces<WaitingRoomProblem>(400, "application/problem+json")
             .Produces<WaitingRoomProblem>(404, "application/problem+json")
             .Produces<WaitingRoomProblem>(429, "application/problem+json")
+            .Produces<WaitingRoomProblem>(503, "application/problem+json");
+
+        group.MapPost("/leave", WaitingRoomStatusHandlers.LeaveAsync)
+            .WithSummary("Exchange an evicted distributed waiting room ticket for a signed admission pass")
+            .Produces<WaitingRoomResponse<WaitingRoomLeaveData>>(200)
+            .Produces<WaitingRoomProblem>(400, "application/problem+json")
+            .Produces<WaitingRoomProblem>(401, "application/problem+json")
+            .Produces<WaitingRoomProblem>(409, "application/problem+json")
             .Produces<WaitingRoomProblem>(503, "application/problem+json");
 
         group.MapDelete("/{queueId:guid}", WaitingRoomStatusHandlers.AbandonAsync)

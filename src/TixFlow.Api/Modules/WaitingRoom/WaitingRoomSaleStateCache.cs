@@ -12,7 +12,8 @@ public sealed record WaitingRoomSaleSnapshot(
     bool? IsClosed,
     WaitingRoomPolicyState? PolicyState,
     int MaxGrantsPerSecond,
-    bool AdaptiveEnabled);
+    bool AdaptiveEnabled,
+    int MaxConcurrentAdmissions = 500);
 
 // A short, bounded cache collapses simultaneous join/status reads for the same sale.
 // A stale open result can be returned for at most 100 ms; Booking still checks sale state.
@@ -50,14 +51,15 @@ public sealed class WaitingRoomSaleStateCache : IDisposable
                         {
                             policy.State,
                             policy.MaxGrantsPerSecond,
-                            policy.AdaptiveEnabled
+                            policy.AdaptiveEnabled,
+                            policy.MaxConcurrentAdmissions
                         })
                         .FirstOrDefault()
                 })
                 .SingleOrDefaultAsync(ct);
 
             WaitingRoomSaleSnapshot snapshot = row is null
-                ? new WaitingRoomSaleSnapshot(false, true, null, null, 0, false)
+                ? new WaitingRoomSaleSnapshot(false, true, null, null, 0, false, 0)
                 : new WaitingRoomSaleSnapshot(
                     true,
                     row.SessionClosed,
@@ -65,7 +67,8 @@ public sealed class WaitingRoomSaleStateCache : IDisposable
                         || row.Policy is { State: WaitingRoomPolicyState.Closed or WaitingRoomPolicyState.Disabled },
                     row.Policy?.State,
                     row.Policy?.MaxGrantsPerSecond ?? 0,
-                    row.Policy?.AdaptiveEnabled ?? false);
+                    row.Policy?.AdaptiveEnabled ?? false,
+                    row.Policy?.MaxConcurrentAdmissions ?? 500);
 
             cache.Set(sessionId, snapshot, new MemoryCacheEntryOptions
             {
