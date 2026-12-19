@@ -19,6 +19,7 @@ public sealed class QpidNodeEngine
     private readonly Queue<QpidDeleteMinMessage> _pendingDeleteMins = new();
     private readonly Dictionary<NodeId, ulong> _lastFindRootOutgoing = new();
     private readonly Dictionary<NodeId, ulong> _lastFindRootIncoming = new();
+    private bool _isFlushingPendingDeleteMins;
 
     public QpidNodeEngine(NodeId selfId, ISimulationClock clock, INodeTransport transport)
     {
@@ -448,16 +449,23 @@ public sealed class QpidNodeEngine
 
     private void FlushPendingDeleteMins()
     {
-        if (!Parent.HasValue || _pendingDeleteMins.Count == 0)
+        if (_isFlushingPendingDeleteMins || !Parent.HasValue || _pendingDeleteMins.Count == 0)
         {
             return;
         }
 
-        var count = _pendingDeleteMins.Count;
-        for (var i = 0; i < count; i++)
+        _isFlushingPendingDeleteMins = true;
+        try
         {
-            _ = _pendingDeleteMins.Dequeue();
-            HandleDeleteMin(new QpidDeleteMinMessage(SelfId));
+            while (Parent.HasValue && _pendingDeleteMins.Count > 0)
+            {
+                _ = _pendingDeleteMins.Dequeue();
+                HandleDeleteMin(new QpidDeleteMinMessage(SelfId));
+            }
+        }
+        finally
+        {
+            _isFlushingPendingDeleteMins = false;
         }
     }
 }
