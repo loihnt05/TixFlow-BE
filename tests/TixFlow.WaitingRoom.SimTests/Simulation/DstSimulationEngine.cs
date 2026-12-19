@@ -26,6 +26,7 @@ public sealed class DstSimulationEngine
         var scheduleRandom = new SeededRandom(masterRandom.NextUInt64());
         var networkRandom = new SeededRandom(masterRandom.NextUInt64());
         var routingRandom = new SeededRandom(masterRandom.NextUInt64());
+        var interlaceRandom = new SeededRandom(masterRandom.NextUInt64());
         var signer = CreateClusterSigner(masterRandom);
 
         var schedule = SimulationEventSchedule.Generate(config, scheduleRandom);
@@ -235,10 +236,25 @@ public sealed class DstSimulationEngine
 
             var dueArrivals = schedule.GetArrivalsAtTick(relativeTick);
 
-            // Step 3: Deliver scheduled cluster messages due at this millisecond
-            foreach (var msg in dueMessages)
+            if (config.InterlaceMessages)
             {
-                ExecuteClusterMessage(msg);
+                InterlacedTickDispatcher.Dispatch(
+                    interlaceRandom,
+                    dueMessages,
+                    dueCheckIns,
+                    dueArrivals,
+                    absoluteTick,
+                    ExecuteClusterMessage,
+                    ExecuteUserCheckInAndLeave,
+                    ExecuteUserJoin);
+            }
+            else
+            {
+                // Step 3: Deliver scheduled cluster messages due at this millisecond
+                foreach (var msg in dueMessages)
+                {
+                    ExecuteClusterMessage(msg);
+                }
             }
 
             // Step 4: Run per-node timers (Eviction synchronized, SWIM fault detection, Expiry cleanup)
@@ -255,18 +271,21 @@ public sealed class DstSimulationEngine
                 node.RunCleanupTick(absoluteTick);
             }
 
-            // Step 5 & 6: User CheckIn/Leave followed by new user Joins
-            if (dueCheckIns is not null)
+            // Step 5 & 6: User CheckIn/Leave followed by new user Joins (standard non-interlaced order)
+            if (!config.InterlaceMessages)
             {
-                foreach (var user in dueCheckIns)
+                if (dueCheckIns is not null)
                 {
-                    ExecuteUserCheckInAndLeave(user, absoluteTick);
+                    foreach (var user in dueCheckIns)
+                    {
+                        ExecuteUserCheckInAndLeave(user, absoluteTick);
+                    }
                 }
-            }
 
-            foreach (var arrival in dueArrivals)
-            {
-                ExecuteUserJoin(arrival, absoluteTick);
+                foreach (var arrival in dueArrivals)
+                {
+                    ExecuteUserJoin(arrival, absoluteTick);
+                }
             }
 
             // Step 7: Trigger scheduled cluster churn (NodeCrash / NodeJoin)
