@@ -70,6 +70,15 @@ internal static class ApiServiceRegistration
     private static void AddWaitingRoomServices(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddSingleton<AdmissionTokens>();
+        services.AddOptions<WaitingRoomEngineOptions>()
+            .Bind(configuration.GetSection(WaitingRoomEngineOptions.SectionName))
+            .Validate(value => !value.IsDistributed || value.Distributed.IsValid(out _),
+                "DistributedQpid waiting room engine requires valid Nodes and >=32-byte SigningKeys.")
+            .ValidateOnStart();
+        services.AddHttpClient(DistributedWaitingRoomRouter.HttpClientName, client =>
+            client.Timeout = TimeSpan.FromSeconds(10));
+        services.AddSingleton<DistributedPassIntentLedger>();
+        services.AddSingleton<IDistributedWaitingRoomRouter, DistributedWaitingRoomRouter>();
         services.AddHttpClient("Turnstile", client => client.Timeout = TimeSpan.FromSeconds(5));
         services.AddSingleton<ITurnstileVerifier, TurnstileVerifier>();
 

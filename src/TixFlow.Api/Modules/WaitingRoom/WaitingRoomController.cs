@@ -15,6 +15,7 @@ public sealed class WaitingRoomController(
     IServiceScopeFactory scopes,
     ILogger<WaitingRoomController> logger,
     IOptions<PredictiveAdmissionOptions> predictiveOptions,
+    IOptions<WaitingRoomEngineOptions> engineOptions,
     ITrafficForecaster forecaster)
     : BackgroundService
 {
@@ -49,16 +50,35 @@ public sealed class WaitingRoomController(
                     WaitingRoomMetrics.ResetShadowMetrics();
 
                 if (policies.Count > 0)
-                    await ProcessPoliciesAsync(scope.ServiceProvider, db, policies, active, sample, shadowEvaluator, stoppingToken);
+                {
+                    if (engineOptions.Value.IsDistributed)
+                    {
+                        if (sample == 0)
+                        {
+                            var router = scope.ServiceProvider.GetRequiredService<IDistributedWaitingRoomRouter>();
+                            foreach (WaitingRoomPolicySnapshot policy in active)
+                            {
+                                await router.SyncPolicyAsync(policy.EventSessionId, policy.MaxConcurrentAdmissions, stoppingToken);
+                            }
+                        }
+                    }
+                    else
+                    {
+                        await ProcessPoliciesAsync(scope.ServiceProvider, db, policies, active, sample, shadowEvaluator, stoppingToken);
+                    }
+                }
 
                 if (++sample >= 20)
                 {
                     sample = 0;
-                    await WaitingRoomMetrics.SamplePoliciesAsync(
-                        policies,
-                        scope.ServiceProvider.GetRequiredService<IConnectionMultiplexer>(),
-                        scope.ServiceProvider.GetRequiredService<IAdmissionBudgetStore>(),
-                        stoppingToken);
+                    if (!engineOptions.Value.IsDistributed)
+                    {
+                        await WaitingRoomMetrics.SamplePoliciesAsync(
+                            policies,
+                            scope.ServiceProvider.GetRequiredService<IConnectionMultiplexer>(),
+                            scope.ServiceProvider.GetRequiredService<IAdmissionBudgetStore>(),
+                            stoppingToken);
+                    }
                 }
 
                 WaitingRoomMetrics.LastSuccess.Set(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
