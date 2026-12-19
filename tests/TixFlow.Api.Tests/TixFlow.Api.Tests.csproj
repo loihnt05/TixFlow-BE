@@ -30,6 +30,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\TixFlow.WaitingRoom.Core\TixFlow.WaitingRoom.Core.csproj" />
+    <ProjectReference Include="..\..\src\TixFlow.WaitingRoom.Node\TixFlow.WaitingRoom.Node.csproj" />
   </ItemGroup>
   <Target Name="CopyFaultProbe" AfterTargets="Build">
     <ItemGroup><ProbeFiles Include="../TixFlow.FaultProbe/bin/$(Configuration)/$(TargetFramework)/*" /></ItemGroup>

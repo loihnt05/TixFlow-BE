@@ -74,4 +74,3 @@ public static class DvwrNodeAppFactory
     }
 }
 
-public partial class Program;
