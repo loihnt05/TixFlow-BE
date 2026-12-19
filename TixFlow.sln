@@ -25,6 +25,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TixFlow.WaitingRoom.Core", 
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TixFlow.WaitingRoom.SimTests", "tests\TixFlow.WaitingRoom.SimTests\TixFlow.WaitingRoom.SimTests.csproj", "{538EF2B7-079C-40C0-8106-0DEE22768D6D}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TixFlow.WaitingRoom.Node", "src\TixFlow.WaitingRoom.Node\TixFlow.WaitingRoom.Node.csproj", "{6EE49B89-2B4E-4C56-BC49-D108D8756981}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -143,6 +145,18 @@ Global
 		{538EF2B7-079C-40C0-8106-0DEE22768D6D}.Release|x64.Build.0 = Release|Any CPU
 		{538EF2B7-079C-40C0-8106-0DEE22768D6D}.Release|x86.ActiveCfg = Release|Any CPU
 		{538EF2B7-079C-40C0-8106-0DEE22768D6D}.Release|x86.Build.0 = Release|Any CPU
+		{6EE49B89-2B4E-4C56-BC49-D108D8756981}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{6EE49B89-2B4E-4C56-BC49-D108D8756981}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{6EE49B89-2B4E-4C56-BC49-D108D8756981}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{6EE49B89-2B4E-4C56-BC49-D108D8756981}.Debug|x64.Build.0 = Debug|Any CPU
+		{6EE49B89-2B4E-4C56-BC49-D108D8756981}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{6EE49B89-2B4E-4C56-BC49-D108D8756981}.Debug|x86.Build.0 = Debug|Any CPU
+		{6EE49B89-2B4E-4C56-BC49-D108D8756981}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{6EE49B89-2B4E-4C56-BC49-D108D8756981}.Release|Any CPU.Build.0 = Release|Any CPU
+		{6EE49B89-2B4E-4C56-BC49-D108D8756981}.Release|x64.ActiveCfg = Release|Any CPU
+		{6EE49B89-2B4E-4C56-BC49-D108D8756981}.Release|x64.Build.0 = Release|Any CPU
+		{6EE49B89-2B4E-4C56-BC49-D108D8756981}.Release|x86.ActiveCfg = Release|Any CPU
+		{6EE49B89-2B4E-4C56-BC49-D108D8756981}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -152,5 +166,6 @@ Global
 		{BAE3CAB7-0E47-4265-B49F-90DBE1589FED} = {50AAB1E3-344A-47E9-86CA-0F132C4C99C2}
 		{27473D5A-9A39-4AD6-AF07-05A53FEC27ED} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 		{538EF2B7-079C-40C0-8106-0DEE22768D6D} = {50AAB1E3-344A-47E9-86CA-0F132C4C99C2}
+		{6EE49B89-2B4E-4C56-BC49-D108D8756981} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 	EndGlobalSection
 EndGlobal
