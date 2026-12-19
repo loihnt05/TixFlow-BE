@@ -149,6 +149,12 @@ public sealed class SimulatedUser
         State = SimulatedUserState.Completed;
     }
 
+    public void RecordEvicted(long evictionSequence, long evictedTickMs)
+    {
+        EvictionSequence = evictionSequence;
+        ActualEvictedTickMs = evictedTickMs;
+    }
+
     public void MarkDroppedOut()
     {
         NextCheckInTickMs = long.MaxValue;
