@@ -132,6 +132,9 @@ public sealed class SimulatedNetwork : INodeTransport
         return due;
     }
 
+    public IReadOnlyList<ScheduledClusterMessage> PeekAllInFlight()
+        => _queue.UnorderedItems.Select(x => x.Element).OrderBy(x => x.DeliveryTickMs).ThenBy(x => x.Sequence).ToList();
+
     private static bool IsStructuralMessage(INodeMessage message)
         => message is QpidUpdateMessage
             or QpidFindRootMessage

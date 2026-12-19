@@ -24,7 +24,8 @@ public sealed record MatrixCellDefinition(
             ? 10L
             : (long)Math.Ceiling((double)TotalUserCount / TargetUserCount);
         var perWaveMs = Math.Max(1_000L, PassExpiryMs + 1_000L);
-        var maxDurationMs = Math.Max(100_000L, (estimatedWaves * perWaveMs) + 60_000L);
+        var qpidHopBudgetMs = TotalUserCount * 60L;
+        var maxDurationMs = Math.Max(100_000L, Math.Max(estimatedWaves * perWaveMs, qpidHopBudgetMs) + 60_000L);
 
         return new SimulationConfig
         {

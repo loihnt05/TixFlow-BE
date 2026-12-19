@@ -320,6 +320,22 @@ public sealed class DstSimulationEngine
         {
             timedOut = true;
             monitor.VerifyFinalQuiescence(clock.NowUnixMs, liveNodes);
+            var diag = BuildTimeoutDiagnostic(liveNodes, network);
+            var result = BuildResult(
+                config,
+                completed,
+                timedOut,
+                lastUserCompletedTickMs,
+                joinedUsers,
+                completedUsers,
+                droppedOutUsers,
+                users,
+                liveNodes,
+                network,
+                monitor);
+            var withDiag = result.InvariantViolations.ToList();
+            withDiag.Insert(0, diag);
+            return result with { InvariantViolations = withDiag };
         }
 
         return BuildResult(
@@ -385,6 +401,25 @@ public sealed class DstSimulationEngine
         }
 
         return true;
+    }
+
+    private static string BuildTimeoutDiagnostic(
+        Dictionary<NodeId, SimulatedNode> liveNodes,
+        SimulatedNetwork network)
+    {
+        var nodeStates = liveNodes
+            .OrderBy(kv => kv.Key)
+            .Select(kv =>
+            {
+                var q = kv.Value.Qpid;
+                return $"N{kv.Key}(P={q.Parent?.ToString() ?? "null"},Q={q.LocalQueue.Count},Ev={q.EvictedTickets.Count},PendDM={q.PendingDeleteMinCount},Min={q.LocalQueue.PeekMinWeight()?.JoinTimeMs.ToString() ?? "null"})";
+            });
+        var msgSummary = string.Join(
+            ", ",
+            network.PeekAllInFlight()
+                .GroupBy(m => $"{m.Message.GetType().Name}({m.From}->{m.To})")
+                .Select(g => $"{g.Key}x{g.Count()}"));
+        return $"TIMEOUT InFlight={network.InFlightCount} Structural={network.HasInFlightStructuralMessages} Msgs=[{msgSummary}] Nodes=[{string.Join(", ", nodeStates)}]";
     }
 
     private static HmacTokenSigner CreateClusterSigner(IDeterministicRandom random)

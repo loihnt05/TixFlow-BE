@@ -104,12 +104,25 @@ public sealed class SimulationInvariantMonitor
 
         if (_inRecoveryGraceWindow)
         {
-            var elapsed = currentTickMs - _recoveryStartTickMs;
-            if (elapsed > _maxAllowedRecoveryWindowMs)
+            if (allInitialized && rootCount <= 1 && HasMembershipConverged(liveNodes))
             {
-                RecordViolation(
-                    $"Tick {currentTickMs}ms: cluster failed to recover within {_maxAllowedRecoveryWindowMs}ms grace window (elapsed={elapsed}ms).");
+                var recoveryDuration = currentTickMs - _recoveryStartTickMs;
+                if (recoveryDuration > MaxObservedRecoveryWindowMs)
+                {
+                    MaxObservedRecoveryWindowMs = recoveryDuration;
+                }
+
                 _inRecoveryGraceWindow = false;
+            }
+            else
+            {
+                var elapsed = currentTickMs - _recoveryStartTickMs;
+                if (elapsed > _maxAllowedRecoveryWindowMs)
+                {
+                    RecordViolation(
+                        $"Tick {currentTickMs}ms: cluster failed to recover within {_maxAllowedRecoveryWindowMs}ms grace window (elapsed={elapsed}ms).");
+                    _inRecoveryGraceWindow = false;
+                }
             }
         }
 
@@ -177,6 +190,36 @@ public sealed class SimulationInvariantMonitor
                 RecordViolation($"Final tick {finalTickMs}ms: {violation}");
             }
         }
+    }
+
+    private static bool HasMembershipConverged(IReadOnlyDictionary<NodeId, SimulatedNode> liveNodes)
+    {
+        if (liveNodes.Count == 0)
+        {
+            return true;
+        }
+
+        var orderedIds = liveNodes.Keys.OrderBy(n => n).ToList();
+        var referenceTree = liveNodes[orderedIds[0]].Membership.CurrentTree;
+
+        if (!referenceTree.IsValidSpanningTree() || !referenceTree.Nodes.SequenceEqual(orderedIds))
+        {
+            return false;
+        }
+
+        foreach (var nodeId in orderedIds)
+        {
+            var membership = liveNodes[nodeId].Membership;
+            if (!membership.IsInitialized
+                || membership.IsWaitingForParentElection
+                || membership.CurrentTree.IterationNumber != referenceTree.IterationNumber
+                || !membership.CurrentTree.HasSameTopology(referenceTree))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private MembershipInvariantReport RunFullMembershipCheck(
