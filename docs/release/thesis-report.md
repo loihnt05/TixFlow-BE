@@ -166,6 +166,12 @@ Hệ thống áp dụng **bốn nhóm bằng chứng tách biệt** (không gộ
 | **3. `DistributedQpid` (Tĩnh)** | **`14,89`** *(**57,9×**)* | `41,7` | **`0,000`** | `0/70` (`1.728,0 / 2.013,5` — chờ oan) | `76,54` | **0** |
 | **4. `DistributedQpid + AI Control`** | **`17,05`** *(**50,6×**)* | **`38,1`** *(-40%)* | **`0,000`** | **`71/71` (`100%`), `13,0 / 23,0` (giảm 133×!)** | **`39,97`** *(**7,9×** nhanh hơn `Disabled`)* | **0** |
 
+![Hình 7 — Đối chiếu Live Scaling 3 / 8 / 16 nút: Koopmans (2024) vs Rust Re-run vs TixFlow DVWR (.NET 8)](figures/dvwr-rust-vs-dotnet-scaling.svg)
+
+![Hình 8 — So sánh độ trễ Hold p50 trên 4 biến thể Flash Sale (5.000 join / 1.000 mua / 50 vé × 3 lượt)](figures/dvwr-flashsale-hold-p50.svg)
+
+![Hình 9 — Giảm 133× ma sát chờ ở pha thấp tải nhờ Fast-Path User Slots của DistributedQpid + AI Control](figures/dvwr-three-phase-ai-fastpath.svg)
+
 ### 5.4. Nghiệm thu Full-Stack, Trình duyệt & Quan sát Vận hành (`DVWR-P10` — 20/12/2026)
 
 - **Nghiệm thu API & Cụm 3 nút DVWR sống (`tixflow-acceptance`, [dvwr-phase10-acceptance-evidence-20261220.md](../reports/dvwr-phase10-acceptance-evidence-20261220.md)):** 3/3 nút DVWR xuất chuẩn Prometheus `/internal/metrics`; 5/5 tài khoản Keycloak (`Customer A/B`, `Organizer A/B`, `Admin`); `10/10` auth 401/403; **`28/28` ma trận ownership đầy đủ 8 ID** (`Test-AcceptanceOwnership.ps1`); chặn vượt cổng Hold (`409`); luồng đầy đủ DVWR → Hold → Checkout → Mock Payment → Worker phát vé QR PNG; chặn đặt trùng ghế cố định (`409`); check-in QR thật trong cửa mở bán (`200 Used` → quét lặp `409 TICKET_ALREADY_USED` → Organizer khác `404`); `docker kill` sống nút `dvwr-node-1` → failover tức thì sang `dvwr-node-2` (`requeuedOnFailover=true`); kiểm tra `database/load/verify.sql` đạt **0 vi phạm, `oversold = 0`**.

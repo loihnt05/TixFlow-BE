@@ -108,3 +108,36 @@ Sinh từ raw bằng `scripts/Build-Phase13Evidence.py`. Median của các lần
 0/1 run quan sát đạt; complete=False. Nguồn: `artifacts/phase10/20261022T140340222Z-soak`.
 
 Không đưa run lỗi vào so sánh đạt. Chiến dịch vẫn failed; chưa có kết quả soak hoàn chỉnh.
+
+---
+
+## DVWR-P5 & DVWR-P8 — Deterministic Simulation Testing & Live 3 / 8 / 16 Node Scaling (19–20/12/2026)
+
+Nguồn raw: [dvwr-dst-results.csv](../reports/dvwr-dst-results.csv), [dvwr-rust-dst-results.csv](../reports/dvwr-rust-dst-results.csv), [dvwr-rust-live-results.csv](../reports/dvwr-rust-live-results.csv).
+
+| Bộ kiểm chứng | Tổng lượt chạy | Lỗi bất biến | Mean Kendall-Tau ($\tau$) | Ghi chú đối chiếu |
+|---|---:|---:|---:|---|
+| C# DST (`TixFlow.WaitingRoom.SimTests`) | 290 lượt (đến 10.000 user) | **0** | $[0{,}000,\; 1{,}374\times 10^{-3}]$ | 51/51 tests pass, toàn bộ $\tau \le 0{,}005$ |
+| Rust DST (`zegevlier/waitingroom`) | 27.000 lượt (26.996 hoàn tất trong 879,89 s) | **0** | $[3{,}01\times 10^{-5},\; 8{,}45\times 10^{-4}]$ | Khớp Koopmans Bảng 6.1 với $|\Delta\tau|_{\max} = 7{,}08\times 10^{-6}$ |
+
+| Quy mô cụm (5.000 user, 500 concurrent, 3 lượt) | Koopmans (2024, 2 vCPU) (`users/s`) | Rust Re-run (`users/s`) | TixFlow DVWR .NET 8 (`users/s`) | $\tau_{\text{evict,strict}}$ |
+|---:|---:|---:|---:|---:|
+| **3 node** | 36,3 | 47,98 | **46,55** | **`0,000`** |
+| **8 node** | 33,4 | 47,98 | **46,56** | **`0,000`** |
+| **16 node** | 23,4 | 47,98 | **40,24** | **`0,000`** |
+
+## DVWR-P9 — Chaos No-SPOF & Đối chứng 4 Biến thể k6 (20/20 lượt Docker `oversold = 0`, 20/12/2026)
+
+Nguồn raw: [dvwr-phase9-flashsale.csv](../reports/dvwr-phase9-flashsale.csv), [dvwr-phase9-three-phase.csv](../reports/dvwr-phase9-three-phase.csv), [dvwr-phase9-chaos.csv](../reports/dvwr-phase9-chaos.csv).
+
+| Biến thể | Flash Sale `Hold p50` (ms) | Flash Sale `Status p95` (ms) | $\tau_{\text{evict}}$ (Strict) | 3-Pha: Pha 1 Fast-Path & Chờ thấp tải p50/p95 (ms) | 3-Pha: Pha 2 Surge `Hold p50` (ms) | `oversold` |
+|---|---:|---:|---:|---|---:|---:|
+| **Disabled** | 862,05 | — | — | Không hàng chờ (9,0 / 15,0) | 314,85 | **0** |
+| **RedisFifo** *(Baseline)* | 20,51 | 63,8 | 0,000 *(ZSET)* | 0/71 (1.738,0 / 1.985,0) | 75,01 | **0** |
+| **DistributedQpid** *(Tĩnh)* | **14,89** *(57,9×)* | 41,7 | **0,000** | 0/70 (1.728,0 / 2.013,5) | 76,54 | **0** |
+| **DistributedQpid + AI Control** | **17,05** *(50,6×)* | **38,1** *(-40%)* | **0,000** | **71/71 (100%), 13,0 / 23,0 (giảm 133×)** | **39,97** *(7,9×)* | **0** |
+
+Biểu đồ đối chiếu sinh trực tiếp từ raw CSV (`scripts/Plot-DvwrBenchmarks.py`):
+- [Hình 7 — Live Scaling 3/8/16 Node Rust vs TixFlow](figures/dvwr-rust-vs-dotnet-scaling.svg)
+- [Hình 8 — Flash Sale Hold p50 across 4 Variants](figures/dvwr-flashsale-hold-p50.svg)
+- [Hình 9 — Three-Phase Low-Traffic Fast-Path Wait Friction](figures/dvwr-three-phase-ai-fastpath.svg)
