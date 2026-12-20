@@ -38,14 +38,21 @@ foreach ($check in $checks) {
         'customer' { $headers.Authorization = "Bearer $customerToken" }
         'organizer' { $headers.Authorization = "Bearer $organizerToken" }
     }
+    $status = 0
     try {
         $response = Invoke-WebRequest -Method Get -Uri "$($BaseUrl.TrimEnd('/'))$($check.path)" `
-            -Headers $headers -SkipHttpErrorCheck -MaximumRedirection 0 -TimeoutSec 15
+            -Headers $headers -UseBasicParsing -MaximumRedirection 0 -TimeoutSec 15
+        $status = [int]$response.StatusCode
+    }
+    catch [System.Net.WebException] {
+        if ($null -eq $_.Exception.Response) {
+            throw "GET $($check.path) failed for $($check.actor); check API availability."
+        }
+        $status = [int]$_.Exception.Response.StatusCode
     }
     catch {
         throw "GET $($check.path) failed for $($check.actor); check API availability."
     }
-    $status = [int]$response.StatusCode
     if ($status -ne $check.expected) {
         throw "$($check.actor) GET $($check.path): expected HTTP $($check.expected), got $status."
     }

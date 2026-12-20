@@ -90,15 +90,22 @@ if ($checkTickets) {
 
 $results = @()
 foreach ($check in $checks) {
+    $status = 0
     try {
         $response = Invoke-WebRequest -Method Get -Uri "$($BaseUrl.TrimEnd('/'))$($check.path)" `
             -Headers @{ Authorization = "Bearer $($tokens[$check.actor])" } `
-            -SkipHttpErrorCheck -MaximumRedirection 0 -TimeoutSec 15
+            -UseBasicParsing -MaximumRedirection 0 -TimeoutSec 15
+        $status = [int]$response.StatusCode
+    }
+    catch [System.Net.WebException] {
+        if ($null -eq $_.Exception.Response) {
+            throw "GET $($check.resource) failed for $($check.actor); check API availability and token expiry."
+        }
+        $status = [int]$_.Exception.Response.StatusCode
     }
     catch {
         throw "GET $($check.resource) failed for $($check.actor); check API availability and token expiry."
     }
-    $status = [int]$response.StatusCode
     if ($status -ne $check.expected) {
         throw "$($check.actor) / $($check.resource): expected HTTP $($check.expected), got $status."
     }
