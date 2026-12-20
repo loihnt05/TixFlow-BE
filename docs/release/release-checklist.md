@@ -9,17 +9,19 @@
 - [x] Báo cáo, sơ đồ, API, kịch bản và fallback offline có đường dẫn nguồn.
 - [x] Rà soát 25/10: verifier có tám test đối chứng âm; số liệu native chart đối chiếu JSON đo; browser fallback được kiểm tra offline.
 - [x] Có video bằng chứng dự phòng 42 giây, đã kiểm tra phát lại; không đánh dấu video giao dịch thực tế là đã hoàn thành.
+- [x] Đã hoàn tất kiến trúc **Distributed Virtual Waiting Room (`DVWR-P1` → `DVWR-P9`)**: 70/70 DVWR API/cluster tests, 51/51 C# SimTests (290 lượt DST), 27.000 lượt Rust DST + 18 lượt Live Rust vs .NET 8, 4 kịch bản Chaos No-SPOF và 16 lượt k6 đối chứng 4 biến thể (`oversold = 0` trên 20/20 lượt Docker, $\tau_{\text{evict,strict}} = 0{,}000$). Xem [dvwr-live-benchmark.md](../reports/dvwr-live-benchmark.md).
+- [x] Đã hoàn tất nghiệm thu cục bộ & đóng gói vận hành **`DVWR-P10` (20/12/2026)**: `/internal/metrics` trên từng nút DVWR, `docker-compose.production.yml` cụm 3 nút DVWR + CI build `tixflow-waiting-room-node` + 14 panel Grafana + 17 rule Prometheus (`promtool` pass), `Test-AcceptanceAccounts` (5/5), `Test-AcceptanceAuthAccess` (10/10), `Test-AcceptanceOwnership` (28/28 checks 8 ID), check-in QR thật + chặn quét lặp `409`, `docker kill` failover sống, 6 kịch bản trình duyệt thật + OIDC PKCE `S256`, và xuất mới [openapi.json](openapi.json) (**62 paths**). Xem [dvwr-phase10-acceptance-evidence-20261220.md](../reports/dvwr-phase10-acceptance-evidence-20261220.md).
 
 ## Chưa đủ điều kiện đóng release
 
 | Gate | Điều kiện đóng | Bằng chứng cần lưu |
 |---|---|---|
-| G1 — Soak và độ trễ | Điều tra PostgreSQL dừng; chạy campaign so sánh hợp lệ; đánh giá p95/p99 hold/callback theo SLO đã chốt | raw, manifests, invariant, monitoring, status; không ghi đè run lỗi |
-| G2 — AI thực tế | Chạy 20 case và nhiều lượt hội thoại bằng provider thật; chấm tay theo catalog; ghi chi phí/quota và fallback | kết quả evaluate đã loại token/prompt nhạy cảm, cách chấm, model/config |
-| G3 — VPS | Người dùng điền SSH/domain/registry; HTTPS, login, hold/payment/expiry/ticket, restart/redeploy đạt | checklist ngày giờ, logs được lọc secret, image digest, browser evidence |
-| G4 — Phục hồi | Restore DB + QR/assistant keys trên stack cách ly; login và đọc vé cũ đạt | thời gian toàn quy trình, tuổi backup, smoke; không gọi fixture 1,281 s là RTO |
-| G5 — Bản phát hành | Review diff hai repo, commit sạch; CI pass; image digest đã publish khớp source; pin migration/seed | cặp SHA backend/frontend, digest API/Worker/frontend, migration checksums |
-| G6 — Bàn giao | Người khác chạy trên máy sạch; walkthrough 8–12 phút và video ứng dụng thật | OS/runtime, lệnh, kết quả, video có ngày/version; che thông tin nhạy cảm |
-| G7 — Hồ sơ trường | Đã hoàn tất tổng quan học thuật, đặc tả hình thức & 12 tài liệu tham khảo chuẩn (14/12); còn điền thông tin sinh viên/giảng viên, định dạng mẫu trường và duyệt nội dung | [related-work-and-bibliography.md](../related-work-and-bibliography.md), [virtual-waiting-room-formal-spec-and-analysis.md](../virtual-waiting-room-formal-spec-and-analysis.md), báo cáo theo mẫu trường |
+| G1 — Soak và độ trễ | Đã đóng bằng chứng Soak Active 30 phút đạt (03/12) và chiến dịch 20 lượt Docker `DVWR-P9` (`oversold = 0`, Hold p50 giảm 50–58×, Fast-Path giảm 133×); giữ lịch sử run soak 22/10 lỗi để minh bạch | [waiting-room-phase09-scale-20261203.md](../reports/waiting-room-phase09-scale-20261203.md), [dvwr-live-benchmark.md](../reports/dvwr-live-benchmark.md) |
+| G2 — AI thực tế *(chờ `OPENAI_API_KEY`)* | Chạy 20 case và nhiều lượt hội thoại bằng provider thật; chấm tay theo catalog; ghi chi phí/quota và fallback | kết quả evaluate đã loại token/prompt nhạy cảm, cách chấm, model/config |
+| G3 — VPS *(chờ VPS/DNS/SSH)* | Người dùng điền SSH/domain/registry (`api`, `worker`, `waiting-room-node`, `frontend`); HTTPS, login, hold/payment/expiry/ticket, restart/redeploy đạt | checklist ngày giờ, logs được lọc secret, image digest, browser evidence |
+| G4 — Phục hồi *(chờ VPS)* | Restore DB + QR/assistant keys trên stack cách ly; login và đọc vé cũ đạt | thời gian toàn quy trình, tuổi backup, smoke; không gọi fixture 1,281 s là RTO |
+| G5 — Bản phát hành | Đã xuất mới `openapi.json` (62 paths) và kiểm chứng local; còn chốt commit sạch hai repo, chạy CI publish 4 image digest và đóng gói ZIP bàn giao cuối | cặp SHA backend/frontend, digest API/Worker/WaitingRoom.Node/frontend, migration checksums |
+| G6 — Bàn giao *(chờ quay video)* | Người khác chạy trên máy sạch; quay walkthrough 8–12 phút và video ứng dụng thật (gồm demo kill nút DVWR sống) | OS/runtime, lệnh, kết quả, video có ngày/version; che thông tin nhạy cảm |
+| G7 — Hồ sơ trường *(chờ mẫu Word)* | Đã đồng bộ báo cáo 6 chương, sơ đồ, API guide, tổng quan học thuật, đặc tả hình thức & 12 tài liệu tham khảo (20/12); còn điền thông tin sinh viên/giảng viên và định dạng Word mẫu trường | [thesis-report.md](thesis-report.md), [related-work-and-bibliography.md](../related-work-and-bibliography.md), [virtual-waiting-room-formal-spec-and-analysis.md](../virtual-waiting-room-formal-spec-and-analysis.md) |
 
 Chỉ đánh dấu gate khi có đường dẫn evidence, ngày thực hiện và người kiểm tra. G3/G4 được hoãn theo yêu cầu chỉ setup VPS; không coi thời gian chờ hoặc đã có script là nghiệm thu đạt. Không tự commit/tag các thay đổi hiện tại trong quá trình đóng gói review.

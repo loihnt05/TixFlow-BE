@@ -1,6 +1,6 @@
 # API phục vụ demo và bàn giao
 
-Cập nhật: **14/12/2026**. Nguồn đầy đủ mốc review: [OpenAPI](openapi.json) và [provenance](openapi-provenance.json). Lưu ý: [openapi.json](openapi.json) hiện là ảnh chụp mốc review 24/10 (49 route); trước khi đóng release cuối cùng (Gate `G5`), cần xuất lại OpenAPI từ assembly Release mới nhất để bao gồm đầy đủ các route Virtual Waiting Room và Management mới bổ sung bên dưới. Swagger chỉ mở trong Development; production Nginx chặn Swagger. `docs/api/phase-1.openapi.json` là đặc tả lịch sử, không dùng để suy ra route runtime mới nhất.
+Cập nhật: **20/12/2026**. Nguồn đầy đủ mới nhất: [OpenAPI](openapi.json) (**62 endpoints**, xuất trực tiếp từ bản `TixFlow.Api` DVWR-P10) và [provenance](openapi-provenance.json). Swagger chỉ mở trong Development; production Nginx chặn Swagger. `docs/api/phase-1.openapi.json` là đặc tả lịch sử, không dùng để suy ra route runtime mới nhất.
 
 Base path `/api/v1`. Dùng bearer JWT của Keycloak đúng audience/role; callback mock dùng service JWT riêng. Không đặt JWT trong URL hoặc commit token. Route có ràng buộc ownership vẫn kiểm tra đối tượng ngay cả khi UI hiển thị nút.
 
@@ -24,17 +24,20 @@ Base path `/api/v1`. Dùng bearer JWT của Keycloak đúng audience/role; callb
 | Xem đề xuất | `POST /assistant/prepare-hold` | Không giữ tồn |
 | Xác nhận AI | `POST /assistant/confirm-hold` | `confirmationToken`, `confirmed: true`; Booking kiểm tra lại (gồm WR Gate) |
 
-## 2. Virtual Waiting Room & Điều phối lượt (Phases 06–09A)
+## 2. Virtual Waiting Room Dual-Engine (`DistributedQpid` & `RedisFifo`) & AI Control
 
 | Bước | Method / route | Quyền / Lưu ý |
 |---|---|---|
-| Tham gia phòng chờ | `POST /waiting-room/join` | Customer; gửi `eventSessionId` (+ `X-Turnstile-Token` nếu bật challenge); trả `positionEstimate`, `estimatedWaitSeconds` và giữ vị trí FIFO khi reconnect |
-| Kiểm tra trạng thái | `GET /waiting-room/status` | Customer; query `queueId`; trả `positionEstimate`, `estimatedWaitSeconds`, `pollAfterMs` (3–5s) và `admissionToken` khi `Admitted` |
+| Tham gia phòng chờ | `POST /waiting-room/join` | Customer; gửi `eventSessionId` (+ `X-Turnstile-Token` nếu bật challenge); trả `ticket` ký HMAC-SHA256, `nodeId`, `positionEstimate`, `estimatedWaitSeconds`, hoặc cấp ngay `admissionToken` khi `fastPathGranted=true` lúc tải thấp |
+| Kiểm tra trạng thái & Failover | `GET /waiting-room/status` | Customer; query `queueId` (+ header `X-Waiting-Room-Ticket` cho `DistributedQpid`); định tuyến dính theo `ticket.node_id`, tự re-queue giữ nguyên `joinTimeMs` nếu nút cũ sập (`requeuedOnFailover=true`), trả `admissionToken` khi `Admitted` |
+| Đổi Ticket đã xả sang Pass | `POST /waiting-room/leave` | Customer; đổi signed `Ticket` ở trạng thái `Evicted` lấy signed `Pass` (`admissionToken`) trong chế độ `DistributedQpid` |
 | Rời hàng chờ | `DELETE /waiting-room/{queueId}` | Customer sở hữu entry; đánh dấu `Abandoned` và giải phóng slot nếu đã cấp |
 | Heartbeat phiên active | `POST /waiting-room/active/{holdId}/heartbeat` | Customer sở hữu Hold; xác nhận deadline cố định `expiresAtUtc`, không gia hạn Hold |
 | Đọc chính sách WR | `GET /management/event-sessions/{sessionId}/waiting-room-policy` | Organizer sở hữu event / Admin |
-| Cập nhật chính sách WR | `PUT /management/event-sessions/{sessionId}/waiting-room-policy` | Organizer / Admin; `state`, `maxGrantsPerSecond`, `maxConcurrentAdmissions`, `adaptiveEnabled`, `version`, audit log |
+| Cập nhật chính sách WR | `PUT /management/event-sessions/{sessionId}/waiting-room-policy` | Organizer / Admin; `state`, `maxGrantsPerSecond`, `maxConcurrentAdmissions`, `adaptiveEnabled`, `expectedVersion`, `reason`, đồng bộ sang cụm DVWR |
 | Lịch sử quyết định thích ứng | `GET /management/event-sessions/{sessionId}/waiting-room-policy/decisions` | Organizer / Admin; query `limit` (dữ liệu lưu 7 ngày, không chứa PII/token) |
+| Giám sát điều tiết lưu lượng AI | `GET /management/event-sessions/{sessionId}/waiting-room-policy/ai-control` | Organizer / Admin; trả chế độ lưu lượng (`Low` / `Normal` / `HighSurge`), `effectiveMode`, `effectiveDesiredUsers`, `effectiveFastPathSlots`, `fallbackToDeterministic` và `reasonCodes` |
+| Metrics nội cụm DVWR | `GET http://dvwr-node-*:8080/internal/metrics` | Mạng nội bộ `data` cho Prometheus scrape 19 chuỗi metric QPID / SWIM / TAG / AI (không public ra Internet) |
 ## 3. Quản trị mở rộng và Development Login
 
 | Bước | Method / route | Quyền / Lưu ý |

@@ -12,15 +12,15 @@ Mở sẵn catalog, account, Organizer check-in, report/biểu đồ và `offlin
 
 | Thời gian | Thao tác/lời dẫn | Kết quả cần quan sát |
 |---|---|---|
-| 0:00–0:45 | Giới thiệu oversell, retry và payment/expiry race | Phạm vi payment mock và giới hạn local được nói rõ |
-| 0:45–1:30 | Đăng nhập Customer, xem profile và event | Role đúng, catalog đọc API, không lộ token |
-| 1:30–3:00 | Chọn vé, tạo hold, xem deadline/giá; dùng request replay chuẩn bị sẵn nếu cần | Cùng key trả cùng hold; tồn thay đổi đúng |
-| 3:00–4:30 | Checkout, payment mock thành công, chờ vé ở account | Một order, trạng thái Paid; QR đến bất đồng bộ |
-| 4:30–5:30 | Organizer check-in vé demo, quét lại | Lần hai không tạo check-in mới; role/ownership đúng |
-| 5:30–6:30 | Hủy hold khác hoặc xem hold đã chuẩn bị hết hạn | Tồn được hoàn một lần; không chọn hold vừa thanh toán |
-| 6:30–7:30 | Assistant tìm kiếm và xác nhận nếu provider sẵn sàng; nếu không, trình bày fallback | Proposal chưa giữ tồn; confirm mới gọi Booking |
-| 7:30–9:15 | Hai biểu đồ phase 9/10 + regression | Nêu rõ TestServer/HTTP, số lần lặp, tail regression và soak lỗi |
-| 9:15–10:00 | Giới thiệu setup VPS/backup và các gate mở | Không tuyên bố VPS đã deploy; chỉ rõ bước nghiệm thu tiếp theo |
+| 0:00–0:45 | Giới thiệu bài toán Flash Sale, oversell và kiến trúc DVWR không SPOF (QPID + SWIM + TAG + AI Control) | Phạm vi payment mock, kết quả local và 3 gate ngoài hạ tầng được nêu rõ |
+| 0:45–1:30 | Đăng nhập Customer (Keycloak OIDC PKCE `S256`), xem catalog & sự kiện bật DVWR | Role đúng, catalog đọc API, không lộ token |
+| 1:30–3:15 | Tham gia phòng chờ DVWR (`docker-compose.dvwr.local.yml` 3 nút) → **trình diễn `docker kill` trực tiếp 1 nút DVWR** khi đang xếp hàng → xem client tự chuyển nút (`requeuedOnFailover=true`) và nhận `Pass` vào tạo Hold | Giữ nguyên thứ tự chờ, không rớt phiên, Hold Gate chặn truy cập không có Pass (`409`) |
+| 3:15–4:45 | Checkout, payment mock thành công, chờ Worker phát vé QR ở `/account/tickets` | Một order, trạng thái Paid; QR PNG ký mật mã đến bất đồng bộ |
+| 4:45–5:45 | Organizer check-in vé demo, quét lại lần hai và xem Orders/Attendees/Analytics | Lần hai bị chặn `409 TICKET_ALREADY_USED`; role/ownership (28/28 checks) đúng |
+| 5:45–6:45 | Hủy hold hoặc minh họa tranh ghế cố định (Reserved Seating `409`) | Tồn được hoàn một lần; không cho 2 khách giữ cùng 1 ghế |
+| 6:45–7:45 | Assistant tìm kiếm và xác nhận nếu có `OPENAI_API_KEY`; nếu không, trình bày fallback an toàn | Proposal chưa giữ tồn; confirm mới gọi Booking qua Hold Gate |
+| 7:45–9:30 | Đối chiếu kết quả thực nghiệm: 27.000 lượt Rust DST + 290 lượt C# DST ($\tau \le 0{,}005$), Chaos kill Root/Redis, 4 biến thể k6 (Hold p50 giảm 50–58×, Fast-Path giảm 133× chờ lúc thấp tải) | Mọi số liệu truy vết trực tiếp về CSV/SHA-256 trong `docs/reports/` |
+| 9:30–10:30 | Trình bày Grafana 14 panel (QPID/SWIM/TAG/AI), `docker-compose.production.yml` và 3 gate ngoài hạ tầng còn mở | Trung thực: không tuyên bố VPS thật hay Live OpenAI đã chạy |
 
 ## Nếu gặp lỗi
 
@@ -46,8 +46,8 @@ Quay bản 8–12 phút theo lịch trên, hiển thị version/ngày ở đầu
 - **AI có tự thanh toán không?** Không có tool đó; giữ vé cũng cần confirmation rồi Booking kiểm tra lại.
 - **Đã sẵn sàng production chưa?** Setup đã có; nghiệm thu VPS/restore/browser và các gate release vẫn mở.
 
-### Câu hỏi dự kiến bổ sung về Virtual Waiting Room & Học thuật (14/12/2026)
+### Câu hỏi dự kiến bổ sung về Distributed Virtual Waiting Room & Học thuật (20/12/2026)
 
-- **Tính công bằng của Waiting Room được đo như thế nào?** Sử dụng khoảng cách **Kendall-Tau chuẩn hóa** ($\tau$) theo Koopmans (2024) và Kendall (1938). Ở tầng Redis Lua (`INCR` + Sorted Set), thứ tự cấp grant đạt $\tau_{\text{server}} = 0$ (Strict FIFO); xem [đặc tả hình thức](../virtual-waiting-room-formal-spec-and-analysis.md).
-- **TixFlow khác gì Cloudflare Waiting Room hay QPID (Koopmans 2024)?** Cloudflare gom bucket 1 phút (tối ưu thông lượng toàn cầu nhưng ngẫu nhiên trong bucket bán-xả); QPID tối ưu không-SPOF in-memory nhưng tách rời tồn kho và tham số tĩnh; TixFlow tối ưu bài toán *self-hosted ticketing*, gắn chặt Active Session Lease + Adaptive Admission với PostgreSQL ACID (`oversold = 0`). Xem [related-work-and-bibliography.md](../related-work-and-bibliography.md).
-- **Nếu Redis sập giữa đợt mở bán thì sao?** Hold Gate áp dụng nguyên tắc **fail-closed** trả `503 WAITING_ROOM_UNAVAILABLE` + `Retry-After` (không mở đường tắt đánh sập PostgreSQL). Khi Redis hồi phục, `PolicyLeaseReconciler` dựng lại các slot đang active từ `holds.admission_queue_id` trong PostgreSQL trước khi cấp lượt mới.
+- **Tính công bằng của Waiting Room được đo và chứng minh như thế nào?** Sử dụng khoảng cách **Kendall-Tau chuẩn hóa** ($\tau$) theo Koopmans (2024) và Kendall (1938). Qua 290 lượt C# DST (`TixFlow.WaitingRoom.SimTests`) đạt $\tau \in [0{,}000,\; 1{,}374\times 10^{-3}]$, 27.000 lượt Rust DST khớp Bảng 6.1 Koopmans với $|\Delta\tau|_{\max} = 7{,}08\times 10^{-6}$, và trên 18 lượt Live + 12 lượt Flash Sale k6 đạt $\tau_{\text{evict,strict}} = 0{,}000 \le 0{,}005$.
+- **TixFlow DVWR cải tiến gì so với Koopmans (2024) và Cloudflare/AWS?** Giải quyết hai điểm yếu lớn ở Chương 9 Koopmans: (1) dùng **histogram `join_time` qua TAG** để ước lượng vị trí/ETA chính xác, và (2) dùng **AI điều tiết hai chiều + Fast-Path User Slots** giảm **133×** độ trễ chờ lúc thấp tải (`1.728 ms → 13 ms`, 100% đi thẳng) đồng thời chủ động thu hồi fast-path và siết `desired_user_count` khi đột biến (`Hold p50` giảm **50,6×–57,9×**), gắn chặt PostgreSQL ACID (`oversold = 0`).
+- **Nếu QPID Root hoặc Redis sập giữa đợt mở bán thì sao?** Trong diễn tập Chaos sống (`dvwr-live-benchmark.md`): giết QPID Root (`dvwr-node-1`) trên 5 node → SWIM phát hiện sau `4,58 s`, bầu Root mới `dvwr-node-4` sau `15,40 s`, hoàn tất `400/400` admitted và `50/50` holds; giết Redis → nhánh baseline `RedisFifo` chết 100% (`503`), còn `DistributedQpid` vẫn chạy hoàn chỉnh `1.000/1.000` joins & `50/50` holds (`oversold = 0`).
