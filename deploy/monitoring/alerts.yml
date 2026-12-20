@@ -56,3 +56,33 @@ groups:
         for: 1m
         labels: {severity: warning}
         annotations: {summary: 'Shadow forecast failed; current admission controller remains authoritative'}
+      - alert: DvwrNodeDown
+        expr: up{job="dvwr-node"} == 0
+        for: 1m
+        labels: {severity: warning}
+        annotations: {summary: 'A DVWR waiting room node is unreachable; SWIM failover should converge remaining nodes'}
+      - alert: DvwrClusterMajorityLost
+        expr: sum(up{job="dvwr-node"}) < 2
+        for: 1m
+        labels: {severity: critical}
+        annotations: {summary: 'Fewer than 2 DVWR waiting room nodes remain healthy'}
+      - alert: DvwrClusterNoQpidRoot
+        expr: count by (event_session_id) (tixflow_dvwr_node_is_root{job="dvwr-node"}) > 0 and sum by (event_session_id) (tixflow_dvwr_node_is_root{job="dvwr-node"}) == 0
+        for: 30s
+        labels: {severity: critical}
+        annotations: {summary: 'Active DVWR session has no elected QPID root for 30 seconds'}
+      - alert: DvwrClusterMultipleQpidRoots
+        expr: sum by (event_session_id) (tixflow_dvwr_node_is_root{job="dvwr-node"}) > 1
+        for: 30s
+        labels: {severity: critical}
+        annotations: {summary: 'Active DVWR session reports more than one QPID root; check network partition'}
+      - alert: DvwrAiHighSurge
+        expr: max(tixflow_dvwr_high_surge_sessions{job="api"}) > 0
+        for: 30s
+        labels: {severity: warning}
+        annotations: {summary: 'DVWR AI traffic regulator entered HighSurge mode and tightened admission'}
+      - alert: DvwrAiFallbackTriggered
+        expr: sum(increase(tixflow_dvwr_ai_fallbacks_total{job="api"}[5m])) > 0
+        for: 1m
+        labels: {severity: warning}
+        annotations: {summary: 'DVWR AI regulator fell back to deterministic adaptive admission'}
