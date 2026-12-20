@@ -53,7 +53,7 @@ def main():
                                        container, 'sh', '/migrate.sh'], capture_output=True, check=check)
 
             migrate()
-            expected_migrations = len(list((ROOT / 'database/migrations').glob('*.sql')))
+            expected_migrations = len(list((ROOT / 'database/init').glob('*.sql'))) + len(list((ROOT / 'database/migrations').glob('*.sql')))
             initial = sql('SELECT count(*) FROM deployment_migrations;').stdout
             assert int(initial) == expected_migrations, f'expected {expected_migrations}, got {initial}'
             migrate()
