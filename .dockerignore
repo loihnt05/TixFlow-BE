@@ -13,4 +13,7 @@ artifacts
 deploy/rendered
 backups
 releases
+benchmarks
+**/target
+
 
