@@ -50,6 +50,32 @@ public sealed class DvwrLiveThreeNodeClusterTests
     }
 
     [Fact]
+    public async Task LiveThreeNodeCluster_InternalMetricsEndpointExposesPrometheusQpidSwimTagSeries()
+    {
+        await using var cluster = await LiveClusterFixture.StartAsync(nodeCount: 3, evictionIntervalMs: 200);
+        var router = cluster.CreateRouter();
+        var sessionId = Guid.NewGuid();
+
+        await router.SyncPolicyAsync(sessionId, desiredUserCount: 10, CancellationToken.None);
+        await router.JoinAsync(sessionId, "metrics-customer-1", desiredUserCount: 10, CancellationToken.None);
+        await Task.Delay(150);
+
+        using var http = new HttpClient { BaseAddress = new Uri(cluster.NodeUrls[1]) };
+        var response = await http.GetAsync("/internal/metrics");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("text/plain", response.Content.Headers.ContentType?.MediaType, StringComparison.OrdinalIgnoreCase);
+
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.Contains("tixflow_dvwr_node_known_peers{node_id=\"1\"} 3", body, StringComparison.Ordinal);
+        Assert.Contains("tixflow_dvwr_node_active_sessions{node_id=\"1\"} 1", body, StringComparison.Ordinal);
+        Assert.Contains($"tixflow_dvwr_node_tree_members{{node_id=\"1\",event_session_id=\"{sessionId:D}\"}}", body, StringComparison.Ordinal);
+        Assert.Contains($"tixflow_dvwr_node_is_root{{node_id=\"1\",event_session_id=\"{sessionId:D}\"}}", body, StringComparison.Ordinal);
+        Assert.Contains($"tixflow_dvwr_node_tree_iteration{{node_id=\"1\",event_session_id=\"{sessionId:D}\"}}", body, StringComparison.Ordinal);
+        Assert.Contains($"tixflow_dvwr_node_desired_user_count{{node_id=\"1\",event_session_id=\"{sessionId:D}\"}}", body, StringComparison.Ordinal);
+        Assert.Contains($"tixflow_dvwr_node_traffic_regime{{node_id=\"1\",event_session_id=\"{sessionId:D}\"}}", body, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task LiveThreeNodeCluster_DistributesJoinsAndEvictsAcrossThreeNodesInFairOrder()
     {
         await using var cluster = await LiveClusterFixture.StartAsync(nodeCount: 3, evictionIntervalMs: 150);

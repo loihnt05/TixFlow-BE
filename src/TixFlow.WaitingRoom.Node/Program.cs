@@ -69,6 +69,7 @@ public static class DvwrNodeAppFactory
 
         app.MapInternalClusterEndpoints();
         app.MapClusterClientEndpoints();
+        app.MapNodeMetricsEndpoints();
 
         return app;
     }
