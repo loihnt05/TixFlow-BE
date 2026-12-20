@@ -7,9 +7,10 @@ import re
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
-IMAGE_KEYS = ['API_IMAGE', 'WORKER_IMAGE', 'FRONTEND_IMAGE', 'POSTGRES_IMAGE', 'REDIS_IMAGE',
-              'RABBITMQ_IMAGE', 'KEYCLOAK_IMAGE', 'NGINX_IMAGE', 'PROMETHEUS_IMAGE',
-              'GRAFANA_IMAGE', 'NODE_EXPORTER_IMAGE', 'CERTBOT_IMAGE']
+IMAGE_KEYS = ['API_IMAGE', 'WORKER_IMAGE', 'WAITING_ROOM_NODE_IMAGE', 'FRONTEND_IMAGE',
+              'POSTGRES_IMAGE', 'REDIS_IMAGE', 'RABBITMQ_IMAGE', 'KEYCLOAK_IMAGE', 'NGINX_IMAGE',
+              'PROMETHEUS_IMAGE', 'GRAFANA_IMAGE', 'NODE_EXPORTER_IMAGE', 'CERTBOT_IMAGE']
+APP_IMAGE_KEYS = set(IMAGE_KEYS[:4])
 
 
 def read_env(path):
@@ -41,13 +42,17 @@ def validate(values):
         raise ValueError('Use four distinct domain names')
     secrets = []
     for key in ['POSTGRES_PASSWORD', 'KEYCLOAK_DB_PASSWORD', 'RABBITMQ_PASSWORD',
-                'KEYCLOAK_ADMIN_PASSWORD', 'GRAFANA_ADMIN_PASSWORD']:
+                'KEYCLOAK_ADMIN_PASSWORD', 'GRAFANA_ADMIN_PASSWORD',
+                'DVWR_CLUSTER_SECRET', 'DVWR_SIGNING_KEY']:
         value = values.get(key, '')
         if not re.fullmatch(r'[A-Za-z0-9_-]{32,128}', value):
             raise ValueError(f'{key}: generate an independent 32-128 character secret')
         secrets.append(value)
     if len(set(secrets)) != len(secrets):
         raise ValueError('Service passwords must be different')
+    engine = values.get('WAITING_ROOM_ENGINE', 'DistributedQpid')
+    if engine not in ('DistributedQpid', 'RedisFifo'):
+        raise ValueError('WAITING_ROOM_ENGINE: expected DistributedQpid or RedisFifo')
     for key in ['KEYCLOAK_ADMIN_USERNAME', 'GRAFANA_ADMIN_USERNAME']:
         if not re.fullmatch(r'[A-Za-z0-9_-]{3,64}', values.get(key, '')):
             raise ValueError(f'{key}: expected a simple username')
@@ -57,7 +62,7 @@ def validate(values):
         image = values.get(key, '')
         if not re.fullmatch(r'[a-zA-Z0-9./_:@-]+', image) or 'REPLACE' in image or image.endswith(':latest'):
             raise ValueError(f'{key}: configure a versioned image')
-        if key in IMAGE_KEYS[:3] and not re.search(r'@sha256:[a-f0-9]{64}$', image):
+        if key in APP_IMAGE_KEYS and not re.search(r'@sha256:[a-f0-9]{64}$', image):
             raise ValueError(f'{key}: use the tested CI image digest')
 
 

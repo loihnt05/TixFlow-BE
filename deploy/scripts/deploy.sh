@@ -13,7 +13,7 @@ cp deploy/rendered/nginx.conf "$release/nginx.conf"
 sha256sum docker-compose.production.yml database/init/*.sql database/migrations/*.sql > "$release/source-sha256.txt"
 trap 'echo "Deploy failed; see release directory. Traffic may be stopped. Follow the rollback runbook." >&2' ERR
 # Planned maintenance: no concurrent booking writes while backing up or migrating.
-dc stop nginx api worker frontend
+dc stop nginx api worker frontend dvwr-node-1 dvwr-node-2 dvwr-node-3
 dc up -d --wait --wait-timeout 180 postgres keycloak-postgres redis rabbitmq
 TIXFLOW_LOCK_HELD=1 bash deploy/scripts/backup.sh > "$release/backup-path.txt"
 dc run --rm --no-deps migrate > "$release/migration.log" 2>&1

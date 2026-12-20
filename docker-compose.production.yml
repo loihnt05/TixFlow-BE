@@ -18,6 +18,24 @@ x-app-env: &app-env
   RabbitMq__Username: tixflow
   RabbitMq__Password: ${RABBITMQ_PASSWORD:?required}
 
+x-dvwr-node-env: &dvwr-node-env
+  ASPNETCORE_URLS: http://+:8080
+  DOTNET_gcServer: '0'
+  DvwrNode__ClusterSecret: ${DVWR_CLUSTER_SECRET:?required}
+  DvwrNode__ActiveSigningKeyId: v1
+  DvwrNode__SigningKeys__v1: ${DVWR_SIGNING_KEY:?required}
+  DvwrNode__DefaultDesiredUserCount: ${DVWR_DEFAULT_DESIRED_USERS:-50}
+  DvwrNode__EvictionIntervalMs: '1000'
+  DvwrNode__FaultDetectionPeriodMs: '1000'
+  DvwrNode__FaultDetectionTimeoutMs: '1500'
+  DvwrNode__CleanupIntervalMs: '1000'
+  DvwrNode__TicketRefreshIntervalMs: '2000'
+  DvwrNode__TicketExpiryMs: '20000'
+  DvwrNode__PassExpiryMs: '120000'
+  DvwrNode__HttpTimeoutMs: '2500'
+  DvwrNode__AlignEvictionToWallClock: 'true'
+  DvwrNode__ClusterDispatcherWorkers: '12'
+
 services:
   postgres:
     <<: *runtime
@@ -127,6 +145,64 @@ services:
       start_period: 90s
       retries: 30
 
+  dvwr-node-1:
+    <<: *runtime
+    image: ${WAITING_ROOM_NODE_IMAGE:?required}
+    environment:
+      <<: *dvwr-node-env
+      DvwrNode__NodeId: '1'
+      DvwrNode__PublicUrl: http://dvwr-node-1:8080
+      DvwrNode__BootstrapPeerUrl: ''
+    networks: [data]
+    cpus: 0.5
+    mem_limit: 256m
+    healthcheck:
+      test: [CMD-SHELL, 'bash -ec ''exec 3<>/dev/tcp/127.0.0.1/8080; printf "GET /health HTTP/1.0\r\n\r\n" >&3; grep -q "200" <&3''']
+      interval: 10s
+      timeout: 3s
+      start_period: 15s
+      retries: 10
+
+  dvwr-node-2:
+    <<: *runtime
+    image: ${WAITING_ROOM_NODE_IMAGE:?required}
+    environment:
+      <<: *dvwr-node-env
+      DvwrNode__NodeId: '2'
+      DvwrNode__PublicUrl: http://dvwr-node-2:8080
+      DvwrNode__BootstrapPeerUrl: http://dvwr-node-1:8080
+    networks: [data]
+    cpus: 0.5
+    mem_limit: 256m
+    depends_on:
+      dvwr-node-1: {condition: service_healthy}
+    healthcheck:
+      test: [CMD-SHELL, 'bash -ec ''exec 3<>/dev/tcp/127.0.0.1/8080; printf "GET /health HTTP/1.0\r\n\r\n" >&3; grep -q "200" <&3''']
+      interval: 10s
+      timeout: 3s
+      start_period: 15s
+      retries: 10
+
+  dvwr-node-3:
+    <<: *runtime
+    image: ${WAITING_ROOM_NODE_IMAGE:?required}
+    environment:
+      <<: *dvwr-node-env
+      DvwrNode__NodeId: '3'
+      DvwrNode__PublicUrl: http://dvwr-node-3:8080
+      DvwrNode__BootstrapPeerUrl: http://dvwr-node-1:8080
+    networks: [data]
+    cpus: 0.5
+    mem_limit: 256m
+    depends_on:
+      dvwr-node-1: {condition: service_healthy}
+    healthcheck:
+      test: [CMD-SHELL, 'bash -ec ''exec 3<>/dev/tcp/127.0.0.1/8080; printf "GET /health HTTP/1.0\r\n\r\n" >&3; grep -q "200" <&3''']
+      interval: 10s
+      timeout: 3s
+      start_period: 15s
+      retries: 10
+
   api:
     <<: *runtime
     image: ${API_IMAGE:?required}
@@ -135,11 +211,21 @@ services:
       ASPNETCORE_ENVIRONMENT: Production
       ASPNETCORE_URLS: http://+:8080
       Frontend__Origin: https://${APP_DOMAIN:?required}
+      WaitingRoom__Engine: ${WAITING_ROOM_ENGINE:-DistributedQpid}
+      WaitingRoom__Distributed__ClusterSecret: ${DVWR_CLUSTER_SECRET:?required}
+      WaitingRoom__Distributed__ActiveSigningKeyId: v1
+      WaitingRoom__Distributed__SigningKeys__v1: ${DVWR_SIGNING_KEY:?required}
+      WaitingRoom__Distributed__RequestTimeoutMs: '2500'
+      WaitingRoom__Distributed__NodeFailureCooldownMs: '2000'
+      WaitingRoom__Distributed__Nodes__1: http://dvwr-node-1:8080
+      WaitingRoom__Distributed__Nodes__2: http://dvwr-node-2:8080
+      WaitingRoom__Distributed__Nodes__3: http://dvwr-node-3:8080
       WaitingRoom__Turnstile__Enabled: ${WAITING_ROOM_TURNSTILE_ENABLED:-false}
       WaitingRoom__Turnstile__SiteKey: ${WAITING_ROOM_TURNSTILE_SITE_KEY:-}
       WaitingRoom__Turnstile__Secret: ${WAITING_ROOM_TURNSTILE_SECRET:-}
       WaitingRoom__Predictive__ShadowEnabled: ${WAITING_ROOM_PREDICTIVE_SHADOW_ENABLED:-false}
       WaitingRoom__Predictive__BoundedAutoEnabled: ${WAITING_ROOM_PREDICTIVE_AUTO_ENABLED:-false}
+      WaitingRoom__Predictive__ControlMode: ${WAITING_ROOM_PREDICTIVE_CONTROL_MODE:-Shadow}
       WaitingRoom__Predictive__ModelPath: ${WAITING_ROOM_PREDICTIVE_MODEL_PATH:-}
       WaitingRoom__Predictive__ModelSha256: ${WAITING_ROOM_PREDICTIVE_MODEL_SHA256:-}
       Authentication__Authority: https://${AUTH_DOMAIN:?required}/realms/tixflow
@@ -152,7 +238,10 @@ services:
       Assistant__ApiKey: ${OPENAI_API_KEY:-}
       Assistant__BookingApiBaseUrl: http://localhost:8080
       Assistant__KeyDirectory: /app/assistant-keys
-    volumes: [ticket_keys:/app/ticket-keys, assistant_keys:/app/assistant-keys]
+    volumes:
+      - ticket_keys:/app/ticket-keys
+      - assistant_keys:/app/assistant-keys
+      - ./infrastructure/load/dvwr-forecast-model.json:/models/dvwr-forecast-model.json:ro
     networks: [edge, data]
     mem_limit: 768m
     cpus: 2.0
@@ -161,6 +250,9 @@ services:
       redis: {condition: service_healthy}
       rabbitmq: {condition: service_healthy}
       keycloak: {condition: service_healthy}
+      dvwr-node-1: {condition: service_healthy}
+      dvwr-node-2: {condition: service_healthy}
+      dvwr-node-3: {condition: service_healthy}
     healthcheck:
       test: [CMD-SHELL, 'bash -ec ''exec 3<>/dev/tcp/127.0.0.1/8080; printf "GET /health HTTP/1.0\r\n\r\n" >&3; grep -q "200" <&3''']
       interval: 10s

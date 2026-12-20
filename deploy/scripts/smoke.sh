@@ -12,7 +12,7 @@ SQL
 dc exec -T prometheus wget -q -O - 'http://localhost:9090/api/v1/targets' | python3 -c '
 import json,sys
 targets=json.load(sys.stdin)["data"]["activeTargets"]
-required={"api","keycloak","rabbitmq","host","prometheus"}
+required={"api","dvwr-node","keycloak","rabbitmq","host","prometheus"}
 healthy={t["labels"]["job"] for t in targets if t["health"]=="up"}
 if not required <= healthy: raise SystemExit("Monitoring targets are not all healthy")
 print("Prometheus targets healthy")'
