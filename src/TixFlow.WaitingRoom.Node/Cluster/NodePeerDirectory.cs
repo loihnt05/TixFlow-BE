@@ -39,12 +39,12 @@ public sealed class NodePeerDirectory
 
     public void RegisterOrUpdate(NodeId nodeId, string url)
     {
-        if (nodeId.Value == 0 || string.IsNullOrWhiteSpace(url))
+        if (nodeId.Value == 0 || !TryNormalizeUri(url, out var normalized) || normalized is null)
         {
             return;
         }
 
-        _peers[nodeId] = NormalizeUri(url);
+        _peers[nodeId] = normalized;
     }
 
     public void Merge(IReadOnlyDictionary<uint, string>? peerMap)
@@ -88,5 +88,18 @@ public sealed class NodePeerDirectory
     {
         var trimmed = rawUrl.Trim().TrimEnd('/') + "/";
         return new Uri(trimmed, UriKind.Absolute);
+    }
+
+    private static bool TryNormalizeUri(string? rawUrl, out Uri? uri)
+    {
+        if (string.IsNullOrWhiteSpace(rawUrl))
+        {
+            uri = null;
+            return false;
+        }
+
+        var trimmed = rawUrl.Trim().TrimEnd('/') + "/";
+        return Uri.TryCreate(trimmed, UriKind.Absolute, out uri)
+            && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
     }
 }

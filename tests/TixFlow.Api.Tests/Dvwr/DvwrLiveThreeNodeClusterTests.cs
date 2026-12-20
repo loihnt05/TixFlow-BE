@@ -208,6 +208,103 @@ public sealed class DvwrLiveThreeNodeClusterTests
         Assert.Equal(tickets.Count, admitted.Count);
     }
 
+    [Fact]
+    public async Task SequentialBootstrap_WithoutPreseededPeers_GossipsFullPeerDirectoryToAllNodes()
+    {
+        var apps = new List<WebApplication>();
+        var urls = new Dictionary<uint, string>();
+        try
+        {
+            for (uint id = 1; id <= 4; id++)
+            {
+                var port = LiveClusterFixture.AllocateFreePort();
+                var url = $"http://127.0.0.1:{port}";
+                urls[id] = url;
+                var bootstrapUrl = id == 1 ? null : urls[1];
+
+                var app = DvwrNodeAppFactory.Create(
+                    args: [],
+                    configureOptions: opts =>
+                    {
+                        opts.NodeId = id;
+                        opts.PublicUrl = url;
+                        opts.BootstrapPeerUrl = bootstrapUrl;
+                        opts.Peers = new Dictionary<uint, string>();
+                        opts.ClusterSecret = ClusterSecret;
+                        opts.ActiveSigningKeyId = "k1";
+                        opts.SigningKeys = new Dictionary<string, string> { ["k1"] = SigningKey };
+                        opts.AlignEvictionToWallClock = true;
+                        opts.ClusterDispatcherWorkers = 8;
+                    },
+                    configureBuilder: b =>
+                    {
+                        b.WebHost.UseUrls(url);
+                        b.Logging.ClearProviders();
+                    });
+
+                await app.StartAsync();
+                apps.Add(app);
+            }
+
+            using var http = new HttpClient();
+            http.DefaultRequestHeaders.Add("X-Cluster-Secret", ClusterSecret);
+
+            var converged = false;
+            var deadline = DateTimeOffset.UtcNow.AddSeconds(10);
+            while (DateTimeOffset.UtcNow < deadline)
+            {
+                var allKnowAllFour = true;
+                foreach (var (nodeId, baseUrl) in urls)
+                {
+                    var status = await http.GetFromJsonAsync<NodeClusterStatusDto>($"{baseUrl}/cluster/status");
+                    if (status is null || status.KnownPeers.Count < 4)
+                    {
+                        allKnowAllFour = false;
+                        break;
+                    }
+                }
+
+                if (allKnowAllFour)
+                {
+                    converged = true;
+                    break;
+                }
+
+                await Task.Delay(100);
+            }
+
+            Assert.True(converged, "All 4 sequentially bootstrapped nodes must converge to KnowPeers.Count == 4 via /internal/peers/sync.");
+        }
+        finally
+        {
+            foreach (var app in apps)
+            {
+                try { await app.StopAsync(); } catch { }
+                await app.DisposeAsync();
+            }
+        }
+    }
+
+    [Fact]
+    public void NodeRuntimeOptions_ValidatesClusterDispatcherWorkersBounds()
+    {
+        var opts = new TixFlow.WaitingRoom.Node.Configuration.NodeRuntimeOptions
+        {
+            NodeId = 1,
+            PublicUrl = "http://127.0.0.1:5201",
+            ActiveSigningKeyId = "k1",
+            SigningKeys = new Dictionary<string, string> { ["k1"] = SigningKey },
+            ClusterDispatcherWorkers = 0,
+        };
+        Assert.False(opts.IsValid(out _));
+
+        opts.ClusterDispatcherWorkers = 65;
+        Assert.False(opts.IsValid(out _));
+
+        opts.ClusterDispatcherWorkers = 12;
+        Assert.True(opts.IsValid(out _));
+    }
+
     internal sealed class LiveClusterFixture : IAsyncDisposable
     {
         private readonly Dictionary<uint, WebApplication> _apps = new();
@@ -381,7 +478,7 @@ public sealed class DvwrLiveThreeNodeClusterTests
             _apps.Clear();
         }
 
-        private static int AllocateFreePort()
+        internal static int AllocateFreePort()
         {
             using var listener = new TcpListener(IPAddress.Loopback, 0);
             listener.Start();

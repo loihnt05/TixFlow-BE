@@ -220,9 +220,10 @@ $envBlock
     $k6Exit = -1
     $chaosResult = $null
     try {
+        $displayNodes = if ($isDistributed) { $NodeCount } else { 0 }
         Write-Host ""
         Write-Host "================================================================="
-        Write-Host "[DVWR-P9] Run: $RunTag | Variant=$Variant | Nodes=$NodeCount | Script=$ScriptPath"
+        Write-Host "[DVWR-P9] Run: $RunTag | Variant=$Variant | Nodes=$displayNodes | Script=$ScriptPath"
         Write-Host "================================================================="
 
         $imageId = (Invoke-Docker @('image', 'inspect', $CandidateImage, '--format', '{{.Id}}')).Trim()

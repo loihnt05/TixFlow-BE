@@ -28,7 +28,7 @@
 | Raw CSV — Flash Sale 4 Biến thể (12 lượt) | [dvwr-phase9-flashsale.csv](dvwr-phase9-flashsale.csv) | `17E2A55173D70452CA8F242EF8636F5F2E8CFD32F60EA2FD5679EECEB439B4DF` |
 | Raw CSV — Biến thiên tải 3 Pha (`Low→Surge→Low`) | [dvwr-phase9-three-phase.csv](dvwr-phase9-three-phase.csv) | `985655F601F43CA2987000F855DE719C00BE4F96CD7B8C4430DF0EA99F4E79AD` |
 | Raw CSV — Chaos / No-SPOF Failover Drills (4 kịch bản) | [dvwr-phase9-chaos.csv](dvwr-phase9-chaos.csv) | `E74A5DA51F9000173558A44EDFCD292FE07FA62D45687E73EDB71C1257D40C33` |
-| Bộ kiểm thử hồi quy `TixFlow.Api.Tests` (`Dvwr*`) | `dotnet test -c Release --filter "FullyQualifiedName~Dvwr"` | **67/67 Passed, 0 Failed, 0 Warning(s)** |
+| Bộ kiểm thử hồi quy `TixFlow.Api.Tests` (`Dvwr*`) | `dotnet test -c Release --filter "FullyQualifiedName~Dvwr"` | **69/69 Passed, 0 Failed, 0 Warning(s)** |
 
 ### Lệnh chạy tái lập
 

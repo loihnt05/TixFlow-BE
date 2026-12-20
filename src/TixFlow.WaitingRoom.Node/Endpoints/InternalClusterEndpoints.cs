@@ -20,7 +20,8 @@ public static class InternalClusterEndpoints
             PeerRegisterRequestDto request,
             ClusterSessionManager sessions,
             IHttpClientFactory httpClientFactory,
-            Microsoft.Extensions.Options.IOptions<Configuration.NodeRuntimeOptions> options) =>
+            Microsoft.Extensions.Options.IOptions<Configuration.NodeRuntimeOptions> options,
+            IHostApplicationLifetime lifetime) =>
         {
             if (request.NodeId == 0 || string.IsNullOrWhiteSpace(request.PublicUrl))
             {
@@ -34,6 +35,7 @@ public static class InternalClusterEndpoints
             var snapshot = response.KnownPeers;
             var secret = options.Value.ClusterSecret;
             var selfId = sessions.SelfId.Value;
+            var stopping = lifetime.ApplicationStopping;
             foreach (var (peerId, peerUrl) in snapshot)
             {
                 if (peerId == selfId || peerId == request.NodeId)
@@ -61,20 +63,21 @@ public static class InternalClusterEndpoints
                             msg.Headers.Add(HttpClusterDispatcher.ClusterSecretHeader, secret);
                         }
 
-                        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                        using var cts = CancellationTokenSource.CreateLinkedTokenSource(stopping);
+                        cts.CancelAfter(TimeSpan.FromSeconds(2));
                         using var res = await client.SendAsync(msg, cts.Token);
                     }
                     catch
                     {
                         // Best-effort peer directory propagation; SWIM/TreeUpdate also carries endpoints.
                     }
-                });
+                }, stopping);
             }
 
             return Results.Ok(response);
         });
 
-        group.MapPost("/peers/sync", (Dictionary<uint, string> peers, ClusterSessionManager sessions) =>
+        group.MapPost("/peers/sync", (Dictionary<uint, string>? peers, ClusterSessionManager sessions) =>
         {
             sessions.Peers.Merge(peers);
             return Results.NoContent();
