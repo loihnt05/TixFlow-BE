@@ -238,7 +238,14 @@ internal static class BookingAdmissionGate
         if (predictiveOptions.ShadowEnabled)
         {
             using var sampleTimeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(200));
-            await predictiveTraffic.RecordHoldAsync(eventSessionId, sampleTimeout.Token);
+            try
+            {
+                await predictiveTraffic.RecordHoldAsync(eventSessionId, sampleTimeout.Token);
+            }
+            catch (Exception exception) when (exception is RedisException or TimeoutException or OperationCanceledException)
+            {
+                // Best-effort telemetry; DVWR remains No-SPOF even if Redis is unavailable.
+            }
         }
     }
 }

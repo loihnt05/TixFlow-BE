@@ -58,8 +58,8 @@ public sealed class DvwrHoldGateAndConcurrencyTests
         var valid = router.VerifyPass(signedPass!, sessionId, "alice");
         Assert.True(valid.IsValid);
 
-        // Forged/tampered signature fails
-        var tampered = signedPass![..^1] + (signedPass[^1] == 'A' ? 'B' : 'A');
+        // Forged/tampered signature fails (flip penultimate char to guarantee real HMAC bits change, not base64url pad bits)
+        var tampered = signedPass![..^2] + (signedPass[^2] == 'A' ? 'B' : 'A') + signedPass[^1];
         var forged = router.VerifyPass(tampered, sessionId, "alice");
         Assert.False(forged.IsValid);
         Assert.Equal(TokenVerificationError.InvalidSignature, forged.Error);

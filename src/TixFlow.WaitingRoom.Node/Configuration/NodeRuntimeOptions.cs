@@ -45,6 +45,18 @@ public sealed class NodeRuntimeOptions
 
     public int HttpTimeoutMs { get; set; } = 500;
 
+    /// <summary>
+    /// Aligns TAG eviction ticks to exact wall-clock multiples of <see cref="EvictionIntervalMs"/>
+    /// (matching Koopmans 2024 Sec. 4.5.1 synchronized trigger) so multi-node clusters avoid
+    /// phase drift between peers.
+    /// </summary>
+    public bool AlignEvictionToWallClock { get; set; } = false;
+
+    /// <summary>
+    /// Number of concurrent HTTP worker tasks draining outbound inter-node QPID/TAG/SWIM envelopes.
+    /// </summary>
+    public int ClusterDispatcherWorkers { get; set; } = 12;
+
     public bool IsValid(out string error)
     {
         if (NodeId == 0)
@@ -95,6 +107,12 @@ public sealed class NodeRuntimeOptions
         if (HttpTimeoutMs < 50 || HttpTimeoutMs > 30_000)
         {
             error = "DvwrNode:HttpTimeoutMs must be between 50 and 30000.";
+            return false;
+        }
+
+        if (ClusterDispatcherWorkers < 1 || ClusterDispatcherWorkers > 64)
+        {
+            error = "DvwrNode:ClusterDispatcherWorkers must be between 1 and 64.";
             return false;
         }
 

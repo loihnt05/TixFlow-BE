@@ -26,7 +26,6 @@ public sealed class HttpClusterDispatcher : BackgroundService
 {
     public const string HttpClientName = "DvwrCluster";
     public const string ClusterSecretHeader = "X-Cluster-Secret";
-    private const int WorkerCount = 6;
 
     private readonly Channel<OutboundClusterMessage> _channel =
         Channel.CreateUnbounded<OutboundClusterMessage>(new UnboundedChannelOptions
@@ -67,8 +66,9 @@ public sealed class HttpClusterDispatcher : BackgroundService
 
     protected override Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var workers = new Task[WorkerCount];
-        for (var i = 0; i < WorkerCount; i++)
+        var workerCount = Math.Clamp(_options.ClusterDispatcherWorkers, 1, 64);
+        var workers = new Task[workerCount];
+        for (var i = 0; i < workerCount; i++)
         {
             workers[i] = RunWorkerAsync(stoppingToken);
         }

@@ -26,8 +26,12 @@ public sealed class NodeTimerHostedService : BackgroundService
 
     protected override Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        var evictionTask = _options.AlignEvictionToWallClock
+            ? RunWallClockAlignedLoopAsync("TAG-Eviction", _options.EvictionIntervalMs, RunEvictionSweep, stoppingToken)
+            : RunLoopAsync("TAG-Eviction", TimeSpan.FromMilliseconds(_options.EvictionIntervalMs), RunEvictionSweep, stoppingToken);
+
         return Task.WhenAll(
-            RunLoopAsync("TAG-Eviction", TimeSpan.FromMilliseconds(_options.EvictionIntervalMs), RunEvictionSweep, stoppingToken),
+            evictionTask,
             RunLoopAsync("SWIM-Probe", TimeSpan.FromMilliseconds(_options.FaultDetectionPeriodMs), RunSwimProbeSweep, stoppingToken),
             RunLoopAsync(
                 "SWIM-Timeout",
@@ -74,6 +78,37 @@ public sealed class NodeTimerHostedService : BackgroundService
         foreach (var session in _sessions.SnapshotSessions())
         {
             session.RunCleanupTick();
+        }
+    }
+
+    private async Task RunWallClockAlignedLoopAsync(
+        string name,
+        int intervalMs,
+        Action sweepAction,
+        CancellationToken stoppingToken)
+    {
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                var delayMs = intervalMs - (nowMs % intervalMs);
+                if (delayMs <= 0)
+                {
+                    delayMs = intervalMs;
+                }
+
+                await Task.Delay(TimeSpan.FromMilliseconds(delayMs), stoppingToken);
+                sweepAction();
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                break;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Timer loop {LoopName} failed on node {NodeId}", name, _sessions.SelfId);
+            }
         }
     }
 
