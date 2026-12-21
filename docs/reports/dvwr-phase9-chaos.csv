@@ -1,0 +1,5 @@
+﻿"Scenario","Variant","Nodes","KilledTargets","SwimDetectMs","TreeConvergeMs","NewRoot","K6Exit","WallSec","Joins","Admitted","Holds","FailoverRequeues","ChaosRetries","TechErrorRate","TauE2eStrict","InvViolations","Oversold"
+"chaos_dvwr_kill_root","DistributedQpidStatic","5","dvwr-node-1","4584","15399","dvwr-node-4","99","114.45","2000","400","50","0","0","0.001146","0.4415664160401","0","0"
+"chaos_dvwr_kill_2nodes","DistributedQpidStatic","5","dvwr-node-1+dvwr-node-2","4644","-1","dvwr-node--1","99","484.96","2000","263","50","31","0","0.003856","0.402838649754738","0","0"
+"chaos_dvwr_kill_redis","DistributedQpidStatic","3","redis","0","0","unchanged","99","24.11","1000","200","50","0","0","0.015658","0.456231155778894","0","0"
+"chaos_redisfifo_kill_redis","RedisFifo","0","redis","0","0","unchanged","99","13.44","0","0","0","0","0","1","0","0","0"

@@ -1,0 +1,104 @@
+# Local development & E2E acceptance overlay: adds a 3-node DVWR cluster (QPID + SWIM + TAG)
+# alongside the standard docker-compose.yml stack and switches TixFlow.Api to DistributedQpid.
+#
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.dvwr.local.yml up -d --build --wait
+#   (or with -p tixflow-acceptance and POSTGRES_DB=tixflow_acceptance for isolated acceptance)
+
+x-dvwr-local-env: &dvwr-local-env
+  ASPNETCORE_URLS: http://+:8080
+  DOTNET_gcServer: "0"
+  DvwrNode__ClusterSecret: ${DVWR_LOCAL_CLUSTER_SECRET:-tixflow-local-dvwr-cluster-secret-2026}
+  DvwrNode__ActiveSigningKeyId: v1
+  DvwrNode__SigningKeys__v1: ${DVWR_LOCAL_SIGNING_KEY:-tixflow-local-dvwr-hmac-signing-key-32b!}
+  DvwrNode__DefaultDesiredUserCount: ${DVWR_LOCAL_DESIRED_USERS:-50}
+  DvwrNode__EvictionIntervalMs: "1000"
+  DvwrNode__FaultDetectionPeriodMs: "1000"
+  DvwrNode__FaultDetectionTimeoutMs: "1500"
+  DvwrNode__CleanupIntervalMs: "1000"
+  DvwrNode__TicketRefreshIntervalMs: "2000"
+  DvwrNode__TicketExpiryMs: "20000"
+  DvwrNode__PassExpiryMs: "120000"
+  DvwrNode__HttpTimeoutMs: "2500"
+  DvwrNode__AlignEvictionToWallClock: "true"
+  DvwrNode__ClusterDispatcherWorkers: "12"
+
+services:
+  dvwr-node-1:
+    build:
+      context: .
+      dockerfile: src/TixFlow.WaitingRoom.Node/Dockerfile
+    environment:
+      <<: *dvwr-local-env
+      DvwrNode__NodeId: "1"
+      DvwrNode__PublicUrl: http://dvwr-node-1:8080
+      DvwrNode__BootstrapPeerUrl: ""
+    ports:
+      - "8091:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "bash -ec 'exec 3<>/dev/tcp/127.0.0.1/8080; printf \"GET /health HTTP/1.0\\r\\n\\r\\n\" >&3; grep -q \"200\" <&3'"]
+      interval: 5s
+      timeout: 3s
+      start_period: 10s
+      retries: 10
+
+  dvwr-node-2:
+    build:
+      context: .
+      dockerfile: src/TixFlow.WaitingRoom.Node/Dockerfile
+    environment:
+      <<: *dvwr-local-env
+      DvwrNode__NodeId: "2"
+      DvwrNode__PublicUrl: http://dvwr-node-2:8080
+      DvwrNode__BootstrapPeerUrl: http://dvwr-node-1:8080
+    ports:
+      - "8092:8080"
+    depends_on:
+      dvwr-node-1:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "bash -ec 'exec 3<>/dev/tcp/127.0.0.1/8080; printf \"GET /health HTTP/1.0\\r\\n\\r\\n\" >&3; grep -q \"200\" <&3'"]
+      interval: 5s
+      timeout: 3s
+      start_period: 10s
+      retries: 10
+
+  dvwr-node-3:
+    build:
+      context: .
+      dockerfile: src/TixFlow.WaitingRoom.Node/Dockerfile
+    environment:
+      <<: *dvwr-local-env
+      DvwrNode__NodeId: "3"
+      DvwrNode__PublicUrl: http://dvwr-node-3:8080
+      DvwrNode__BootstrapPeerUrl: http://dvwr-node-1:8080
+    ports:
+      - "8093:8080"
+    depends_on:
+      dvwr-node-1:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "bash -ec 'exec 3<>/dev/tcp/127.0.0.1/8080; printf \"GET /health HTTP/1.0\\r\\n\\r\\n\" >&3; grep -q \"200\" <&3'"]
+      interval: 5s
+      timeout: 3s
+      start_period: 10s
+      retries: 10
+
+  api:
+    environment:
+      WaitingRoom__Engine: ${WAITING_ROOM_ENGINE:-DistributedQpid}
+      WaitingRoom__Distributed__ClusterSecret: ${DVWR_LOCAL_CLUSTER_SECRET:-tixflow-local-dvwr-cluster-secret-2026}
+      WaitingRoom__Distributed__ActiveSigningKeyId: v1
+      WaitingRoom__Distributed__SigningKeys__v1: ${DVWR_LOCAL_SIGNING_KEY:-tixflow-local-dvwr-hmac-signing-key-32b!}
+      WaitingRoom__Distributed__RequestTimeoutMs: "2500"
+      WaitingRoom__Distributed__NodeFailureCooldownMs: "2000"
+      WaitingRoom__Distributed__Nodes__1: http://dvwr-node-1:8080
+      WaitingRoom__Distributed__Nodes__2: http://dvwr-node-2:8080
+      WaitingRoom__Distributed__Nodes__3: http://dvwr-node-3:8080
+    depends_on:
+      dvwr-node-1:
+        condition: service_healthy
+      dvwr-node-2:
+        condition: service_healthy
+      dvwr-node-3:
+        condition: service_healthy

@@ -9,6 +9,7 @@
   <ItemGroup>
     <ProjectReference Include="..\TixFlow.Application\TixFlow.Application.csproj" />
     <ProjectReference Include="..\TixFlow.Infrastructure\TixFlow.Infrastructure.csproj" />
+    <ProjectReference Include="..\TixFlow.WaitingRoom.Core\TixFlow.WaitingRoom.Core.csproj" />
   </ItemGroup>
 </Project>
 

@@ -1,0 +1,250 @@
+# DVWR-P9: Multi-Node Distributed Virtual Waiting Room (3 / 5 / 8 / 16 nodes)
+# Overlay on top of docker-compose.load.yml + docker-compose.waiting-room.load.yml
+# + docker-compose.waiting-room.three-api.yml + docker-compose.waiting-room.scale.yml.
+#
+# Explicit resource limits per DVWR node container: 0.25 vCPU / 256 MiB RAM (Workstation GC).
+# Select topology via Docker Compose profiles:
+#   --profile nodes-3  (dvwr-node-1..3)
+#   --profile nodes-5  (dvwr-node-1..5 — Chaos Root + Multi-node failover drill)
+#   --profile nodes-8  (dvwr-node-1..8)
+#   --profile nodes-16 (dvwr-node-1..16)
+
+x-dvwr-node-base: &dvwr-node-base
+  image: ${TIXFLOW_LOAD_IMAGE:?required}
+  working_dir: /src/src/TixFlow.WaitingRoom.Node
+  entrypoint: [dotnet, bin/Release/net8.0/TixFlow.WaitingRoom.Node.dll]
+  cpus: ${TIXFLOW_DVWR_NODE_CPU:-0.5}
+  mem_limit: ${TIXFLOW_DVWR_NODE_MEM:-256m}
+
+x-dvwr-node-env: &dvwr-node-env
+  ASPNETCORE_URLS: http://+:8080
+  DOTNET_gcServer: "0"
+  Logging__LogLevel__Default: Warning
+  Logging__LogLevel__Microsoft.AspNetCore: Warning
+  DvwrNode__ClusterSecret: ${TIXFLOW_DVWR_SECRET:-dvwr-phase9-cluster-secret}
+  DvwrNode__ActiveSigningKeyId: dvwr-p9-k1
+  DvwrNode__SigningKeys__dvwr-p9-k1: tixflow-dvwr-phase9-benchmark-signing-key-32b!
+  DvwrNode__DefaultDesiredUserCount: ${TIXFLOW_DVWR_DESIRED_USERS:-50}
+  DvwrNode__EvictionIntervalMs: ${TIXFLOW_DVWR_EVICTION_MS:-1000}
+  DvwrNode__FaultDetectionPeriodMs: ${TIXFLOW_DVWR_SWIM_PERIOD_MS:-1000}
+  DvwrNode__FaultDetectionTimeoutMs: ${TIXFLOW_DVWR_SWIM_TIMEOUT_MS:-1500}
+  DvwrNode__CleanupIntervalMs: ${TIXFLOW_DVWR_CLEANUP_MS:-1000}
+  DvwrNode__TicketRefreshIntervalMs: ${TIXFLOW_DVWR_REFRESH_MS:-2000}
+  DvwrNode__TicketExpiryMs: ${TIXFLOW_DVWR_TICKET_EXPIRY_MS:-20000}
+  DvwrNode__PassExpiryMs: ${TIXFLOW_DVWR_PASS_EXPIRY_MS:-120000}
+  DvwrNode__HttpTimeoutMs: "2500"
+  DvwrNode__AlignEvictionToWallClock: "true"
+  DvwrNode__ClusterDispatcherWorkers: "12"
+
+x-dvwr-api-env: &dvwr-api-env
+  WaitingRoom__Engine: ${TIXFLOW_WR_ENGINE:-DistributedQpid}
+  WaitingRoom__Abuse__Enabled: ${TIXFLOW_WR_ABUSE_ENABLED:-false}
+  WaitingRoom__Distributed__ClusterSecret: ${TIXFLOW_DVWR_SECRET:-dvwr-phase9-cluster-secret}
+  WaitingRoom__Distributed__ActiveSigningKeyId: dvwr-p9-k1
+  WaitingRoom__Distributed__SigningKeys__dvwr-p9-k1: tixflow-dvwr-phase9-benchmark-signing-key-32b!
+  WaitingRoom__Distributed__RequestTimeoutMs: "2500"
+  WaitingRoom__Distributed__NodeFailureCooldownMs: "2000"
+  WaitingRoom__Distributed__Nodes__1: http://dvwr-node-1:8080
+  WaitingRoom__Distributed__Nodes__2: http://dvwr-node-2:8080
+  WaitingRoom__Distributed__Nodes__3: http://dvwr-node-3:8080
+  WaitingRoom__Predictive__ShadowEnabled: ${TIXFLOW_AI_SHADOW:-false}
+  WaitingRoom__Predictive__BoundedAutoEnabled: ${TIXFLOW_AI_BOUNDED_AUTO:-false}
+  WaitingRoom__Predictive__ControlMode: ${TIXFLOW_AI_CONTROL_MODE:-Disabled}
+  WaitingRoom__Predictive__CanarySessionIds__0: 80000000-0000-0000-0000-000000000002
+  WaitingRoom__Predictive__ModelPath: ${TIXFLOW_AI_MODEL_PATH:-}
+  WaitingRoom__Predictive__ModelSha256: ${TIXFLOW_AI_MODEL_SHA256:-}
+  WaitingRoom__Predictive__AlertJoinsPerSecond: ${TIXFLOW_AI_ALERT_JPS:-15}
+  WaitingRoom__Predictive__LowTrafficJoinsPerSecond: ${TIXFLOW_AI_LOW_JPS:-5}
+  WaitingRoom__Predictive__MaxFastPathSlots: ${TIXFLOW_AI_FASTPATH_SLOTS:-25}
+  WaitingRoom__Predictive__BaseRefreshIntervalMs: ${TIXFLOW_AI_BASE_REFRESH_MS:-2000}
+  WaitingRoom__Predictive__SurgeRefreshIntervalMs: ${TIXFLOW_AI_SURGE_REFRESH_MS:-3500}
+  WaitingRoom__Predictive__MinForecastConfidence: "0.50"
+  WaitingRoom__Predictive__MinDataQuality: "0.50"
+
+services:
+  api:
+    environment:
+      <<: *dvwr-api-env
+    volumes:
+      - "${TIXFLOW_LOAD_PRIVATE:?required}:/state"
+      - "./infrastructure/load/dvwr-forecast-model.json:/models/dvwr-forecast-model.json:ro"
+  api-replica:
+    environment:
+      <<: *dvwr-api-env
+    volumes:
+      - "${TIXFLOW_LOAD_PRIVATE:?required}:/state"
+      - "./infrastructure/load/dvwr-forecast-model.json:/models/dvwr-forecast-model.json:ro"
+  api-replica-3:
+    environment:
+      <<: *dvwr-api-env
+    volumes:
+      - "${TIXFLOW_LOAD_PRIVATE:?required}:/state"
+      - "./infrastructure/load/dvwr-forecast-model.json:/models/dvwr-forecast-model.json:ro"
+
+  dvwr-node-1:
+    <<: *dvwr-node-base
+    profiles: [nodes-3, nodes-5, nodes-8, nodes-16]
+    environment:
+      <<: *dvwr-node-env
+      DvwrNode__NodeId: "1"
+      DvwrNode__PublicUrl: http://dvwr-node-1:8080
+      DvwrNode__BootstrapPeerUrl: ""
+
+  dvwr-node-2:
+    <<: *dvwr-node-base
+    profiles: [nodes-3, nodes-5, nodes-8, nodes-16]
+    depends_on: [dvwr-node-1]
+    environment:
+      <<: *dvwr-node-env
+      DvwrNode__NodeId: "2"
+      DvwrNode__PublicUrl: http://dvwr-node-2:8080
+      DvwrNode__BootstrapPeerUrl: http://dvwr-node-1:8080
+
+  dvwr-node-3:
+    <<: *dvwr-node-base
+    profiles: [nodes-3, nodes-5, nodes-8, nodes-16]
+    depends_on: [dvwr-node-1]
+    environment:
+      <<: *dvwr-node-env
+      DvwrNode__NodeId: "3"
+      DvwrNode__PublicUrl: http://dvwr-node-3:8080
+      DvwrNode__BootstrapPeerUrl: http://dvwr-node-1:8080
+
+  dvwr-node-4:
+    <<: *dvwr-node-base
+    profiles: [nodes-5, nodes-8, nodes-16]
+    depends_on: [dvwr-node-1]
+    environment:
+      <<: *dvwr-node-env
+      DvwrNode__NodeId: "4"
+      DvwrNode__PublicUrl: http://dvwr-node-4:8080
+      DvwrNode__BootstrapPeerUrl: http://dvwr-node-1:8080
+
+  dvwr-node-5:
+    <<: *dvwr-node-base
+    profiles: [nodes-5, nodes-8, nodes-16]
+    depends_on: [dvwr-node-1]
+    environment:
+      <<: *dvwr-node-env
+      DvwrNode__NodeId: "5"
+      DvwrNode__PublicUrl: http://dvwr-node-5:8080
+      DvwrNode__BootstrapPeerUrl: http://dvwr-node-1:8080
+
+  dvwr-node-6:
+    <<: *dvwr-node-base
+    profiles: [nodes-8, nodes-16]
+    depends_on: [dvwr-node-1]
+    environment:
+      <<: *dvwr-node-env
+      DvwrNode__NodeId: "6"
+      DvwrNode__PublicUrl: http://dvwr-node-6:8080
+      DvwrNode__BootstrapPeerUrl: http://dvwr-node-1:8080
+
+  dvwr-node-7:
+    <<: *dvwr-node-base
+    profiles: [nodes-8, nodes-16]
+    depends_on: [dvwr-node-1]
+    environment:
+      <<: *dvwr-node-env
+      DvwrNode__NodeId: "7"
+      DvwrNode__PublicUrl: http://dvwr-node-7:8080
+      DvwrNode__BootstrapPeerUrl: http://dvwr-node-1:8080
+
+  dvwr-node-8:
+    <<: *dvwr-node-base
+    profiles: [nodes-8, nodes-16]
+    depends_on: [dvwr-node-1]
+    environment:
+      <<: *dvwr-node-env
+      DvwrNode__NodeId: "8"
+      DvwrNode__PublicUrl: http://dvwr-node-8:8080
+      DvwrNode__BootstrapPeerUrl: http://dvwr-node-1:8080
+
+  dvwr-node-9:
+    <<: *dvwr-node-base
+    profiles: [nodes-16]
+    depends_on: [dvwr-node-1]
+    environment:
+      <<: *dvwr-node-env
+      DvwrNode__NodeId: "9"
+      DvwrNode__PublicUrl: http://dvwr-node-9:8080
+      DvwrNode__BootstrapPeerUrl: http://dvwr-node-1:8080
+
+  dvwr-node-10:
+    <<: *dvwr-node-base
+    profiles: [nodes-16]
+    depends_on: [dvwr-node-1]
+    environment:
+      <<: *dvwr-node-env
+      DvwrNode__NodeId: "10"
+      DvwrNode__PublicUrl: http://dvwr-node-10:8080
+      DvwrNode__BootstrapPeerUrl: http://dvwr-node-1:8080
+
+  dvwr-node-11:
+    <<: *dvwr-node-base
+    profiles: [nodes-16]
+    depends_on: [dvwr-node-1]
+    environment:
+      <<: *dvwr-node-env
+      DvwrNode__NodeId: "11"
+      DvwrNode__PublicUrl: http://dvwr-node-11:8080
+      DvwrNode__BootstrapPeerUrl: http://dvwr-node-1:8080
+
+  dvwr-node-12:
+    <<: *dvwr-node-base
+    profiles: [nodes-16]
+    depends_on: [dvwr-node-1]
+    environment:
+      <<: *dvwr-node-env
+      DvwrNode__NodeId: "12"
+      DvwrNode__PublicUrl: http://dvwr-node-12:8080
+      DvwrNode__BootstrapPeerUrl: http://dvwr-node-1:8080
+
+  dvwr-node-13:
+    <<: *dvwr-node-base
+    profiles: [nodes-16]
+    depends_on: [dvwr-node-1]
+    environment:
+      <<: *dvwr-node-env
+      DvwrNode__NodeId: "13"
+      DvwrNode__PublicUrl: http://dvwr-node-13:8080
+      DvwrNode__BootstrapPeerUrl: http://dvwr-node-1:8080
+
+  dvwr-node-14:
+    <<: *dvwr-node-base
+    profiles: [nodes-16]
+    depends_on: [dvwr-node-1]
+    environment:
+      <<: *dvwr-node-env
+      DvwrNode__NodeId: "14"
+      DvwrNode__PublicUrl: http://dvwr-node-14:8080
+      DvwrNode__BootstrapPeerUrl: http://dvwr-node-1:8080
+
+  dvwr-node-15:
+    <<: *dvwr-node-base
+    profiles: [nodes-16]
+    depends_on: [dvwr-node-1]
+    environment:
+      <<: *dvwr-node-env
+      DvwrNode__NodeId: "15"
+      DvwrNode__PublicUrl: http://dvwr-node-15:8080
+      DvwrNode__BootstrapPeerUrl: http://dvwr-node-1:8080
+
+  dvwr-node-16:
+    <<: *dvwr-node-base
+    profiles: [nodes-16]
+    depends_on: [dvwr-node-1]
+    environment:
+      <<: *dvwr-node-env
+      DvwrNode__NodeId: "16"
+      DvwrNode__PublicUrl: http://dvwr-node-16:8080
+      DvwrNode__BootstrapPeerUrl: http://dvwr-node-1:8080
+
+  k6:
+    environment:
+      DVWR_VARIANT: ${TIXFLOW_DVWR_VARIANT:-DistributedQpidStatic}
+      WAITING_ROOM_MODE: ${TIXFLOW_LOAD_MODE:-Active}
+      WAITING_ROOM_ARRIVALS: ${TIXFLOW_LOAD_ARRIVALS:-5000}
+      WAITING_ROOM_RATE: ${TIXFLOW_LOAD_RATE:-25}
+      CHAOS_ENABLED: ${TIXFLOW_CHAOS_ENABLED:-false}
+    command: [run, --out, json=/reports/raw.json.gz, "${TIXFLOW_LOAD_SCRIPT:-/scripts/dvwr-phase9-flashsale.js}"]

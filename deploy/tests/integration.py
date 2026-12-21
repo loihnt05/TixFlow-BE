@@ -53,8 +53,9 @@ def main():
                                        container, 'sh', '/migrate.sh'], capture_output=True, check=check)
 
             migrate()
+            expected_migrations = len(list((ROOT / 'database/init').glob('*.sql'))) + len(list((ROOT / 'database/migrations').glob('*.sql')))
             initial = sql('SELECT count(*) FROM deployment_migrations;').stdout
-            assert int(initial) == 11, initial
+            assert int(initial) == expected_migrations, f'expected {expected_migrations}, got {initial}'
             migrate()
             assert sql('SELECT count(*) FROM deployment_migrations;').stdout == initial
             # Verify checksums block edited historical migrations.

@@ -7,6 +7,10 @@ scrape_configs:
     metrics_path: /internal/metrics
     static_configs:
       - targets: ['api:8080']
+  - job_name: dvwr-node
+    metrics_path: /internal/metrics
+    static_configs:
+      - targets: ['dvwr-node-1:8080', 'dvwr-node-2:8080', 'dvwr-node-3:8080']
   - job_name: keycloak
     static_configs:
       - targets: ['keycloak:9000']

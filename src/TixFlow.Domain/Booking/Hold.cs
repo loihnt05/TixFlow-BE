@@ -16,7 +16,8 @@ public sealed class Hold : Entity
         string idempotencyKey,
         decimal totalAmount,
         DateTimeOffset createdAtUtc,
-        DateTimeOffset expiresAtUtc)
+        DateTimeOffset expiresAtUtc,
+        Guid? admissionQueueId = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(idempotencyKey);
 
@@ -37,11 +38,14 @@ public sealed class Hold : Entity
         CreatedAtUtc = createdAtUtc;
         UpdatedAtUtc = createdAtUtc;
         ExpiresAtUtc = expiresAtUtc;
+        AdmissionQueueId = admissionQueueId;
     }
 
     public Guid UserId { get; private set; }
 
     public Guid EventSessionId { get; private set; }
+
+    public Guid? AdmissionQueueId { get; private set; }
 
     public string IdempotencyKey { get; private set; } = string.Empty;
 

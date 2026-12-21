@@ -1,0 +1,19 @@
+[package]
+name = "dvwr-load-harness"
+version = "0.1.0"
+edition = "2021"
+description = "Unified Rust async load generator and Kendall-Tau verifier for cross-benchmarking Koopmans (2024) Rust waitingroom-http vs TixFlow.WaitingRoom.Node (.NET 8)."
+
+[dependencies]
+clap = { version = "4.5", features = ["derive"] }
+futures = "0.3"
+rand = "0.8"
+reqwest = { version = "0.12", default-features = false, features = ["json", "http2"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tokio = { version = "1.38", features = ["full"] }
+uuid = { version = "1.10", features = ["v4"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"

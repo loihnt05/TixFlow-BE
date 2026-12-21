@@ -1,13 +1,12 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.IdentityModel.Tokens;
-using Microsoft.OpenApi.Models;
 
 namespace TixFlow.Api.Authentication;
 
 public static class AuthenticationExtensions
 {
     public const string MockCallbackScheme = "MockCallback";
+
     public static IServiceCollection AddIdentityAuthentication(
         this IServiceCollection services, IConfiguration configuration, IHostEnvironment environment)
     {
@@ -23,81 +22,17 @@ public static class AuthenticationExtensions
         ValidateUrl(metadata, environment.IsDevelopment());
 
         services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(options =>
-        {
-            options.Authority = authority;
-            options.MetadataAddress = metadata;
-            options.RequireHttpsMetadata = !environment.IsDevelopment();
-            options.MapInboundClaims = false;
-            options.SaveToken = false;
-            options.IncludeErrorDetails = environment.IsDevelopment();
-            options.TokenValidationParameters = new TokenValidationParameters
-            {
-                ValidateIssuerSigningKey = true,
-                RequireSignedTokens = true,
-                ValidateIssuer = true,
-                ValidIssuer = authority,
-                // Keep issuer validation fixed to the public URL even when discovery is internal.
-                IssuerValidator = (issuer, _, _) => string.Equals(issuer, authority, StringComparison.Ordinal)
-                    ? issuer : throw new SecurityTokenInvalidIssuerException("Unexpected token issuer."),
-                ValidateAudience = true,
-                RequireAudience = true,
-                ValidAudience = audience,
-                IgnoreTrailingSlashWhenValidatingAudience = false,
-                ValidateLifetime = true,
-                RequireExpirationTime = true,
-                ClockSkew = TimeSpan.FromSeconds(30),
-                ValidAlgorithms = [SecurityAlgorithms.RsaSha256],
-                NameClaimType = TokenClaims.Username,
-                RoleClaimType = TokenClaims.Roles
-            };
-            options.Events = new JwtBearerEvents
-            {
-                OnAuthenticationFailed = context =>
-                {
-                    ILogger logger = context.HttpContext.RequestServices
-                        .GetRequiredService<ILoggerFactory>()
-                        .CreateLogger("TixFlow.Api.Authentication");
-                    // Exception messages can contain token data. Log only the failure type and route.
-                    logger.LogWarning("JWT authentication failed ({FailureType}) for {Path}",
-                        context.Exception.GetType().Name, context.Request.Path);
-                    if (environment.IsDevelopment())
-                        context.Response.Headers["X-TixFlow-Authentication-Error"] = context.Exception.GetType().Name;
-                    return Task.CompletedTask;
-                },
-                OnTokenValidated = context =>
-                {
-                    if (context.Principal is null || !TokenClaims.HasRequiredIdentityClaims(context.Principal))
-                        context.Fail("Valid sub, email and preferred_username claims are required.");
-                    return Task.CompletedTask;
-                }
-            };
-        });
+            JwtBearerConfiguration.ConfigureUserJwtBearer(
+                options, authority, metadata, audience, environment.IsDevelopment()));
+
         services.AddAuthentication().AddJwtBearer(MockCallbackScheme, options =>
         {
             string callbackAudience = configuration["Authentication:MockCallbackAudience"]
                 ?? "tixflow-mock-callback";
-            options.Authority = authority;
-            options.MetadataAddress = metadata;
-            options.RequireHttpsMetadata = !environment.IsDevelopment();
-            options.MapInboundClaims = false;
-            options.TokenValidationParameters = new TokenValidationParameters
-            {
-                ValidateIssuerSigningKey = true,
-                RequireSignedTokens = true,
-                ValidateIssuer = true,
-                ValidIssuer = authority,
-                IssuerValidator = (issuer, _, _) => string.Equals(issuer, authority, StringComparison.Ordinal)
-                    ? issuer : throw new SecurityTokenInvalidIssuerException("Unexpected token issuer."),
-                ValidateAudience = true,
-                RequireAudience = true,
-                ValidAudience = callbackAudience,
-                IgnoreTrailingSlashWhenValidatingAudience = false,
-                ValidateLifetime = true,
-                RequireExpirationTime = true,
-                ClockSkew = TimeSpan.FromSeconds(30),
-                ValidAlgorithms = [SecurityAlgorithms.RsaSha256]
-            };
+            JwtBearerConfiguration.ConfigureMockCallbackJwtBearer(
+                options, authority, metadata, callbackAudience, environment.IsDevelopment());
         });
+
         services.AddAuthorization(options =>
         {
             // RequireAuthorization() and every named business policy share this invariant.
@@ -123,29 +58,7 @@ public static class AuthenticationExtensions
                     .Contains("payment:callback", StringComparer.Ordinal)));
         });
 
-        services.AddEndpointsApiExplorer();
-        services.AddSwaggerGen(options =>
-        {
-            options.SwaggerDoc("v1", new OpenApiInfo { Title = "TixFlow API", Version = "v1" });
-            options.AddSecurityDefinition("oidc", new OpenApiSecurityScheme
-            {
-                Type = SecuritySchemeType.OAuth2,
-                Flows = new OpenApiOAuthFlows
-                {
-                    AuthorizationCode = new OpenApiOAuthFlow
-                    {
-                        AuthorizationUrl = new Uri($"{authority}/protocol/openid-connect/auth"),
-                        TokenUrl = new Uri($"{authority}/protocol/openid-connect/token"),
-                        Scopes = new Dictionary<string, string>
-                        {
-                            ["openid"] = "OpenID Connect", ["profile"] = "Name", ["email"] = "Email"
-                        }
-                    }
-                }
-            });
-            options.OperationFilter<AuthorizationOperationFilter>();
-        });
-
+        services.AddTixFlowSwagger(authority);
         return services;
     }
 

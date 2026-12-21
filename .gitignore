@@ -21,4 +21,9 @@ artifacts/
 deploy/rendered/
 backups/
 releases/
+**/target/
+benchmarks/rust-waitingroom/upstream/
+benchmarks/rust-waitingroom/dst-rerun/
+benchmarks/rust-waitingroom/live-runs/
+
 

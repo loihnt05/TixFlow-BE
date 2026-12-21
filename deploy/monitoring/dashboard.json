@@ -224,6 +224,219 @@
         },
         "overrides": []
       }
+    },
+    {
+      "id": 9,
+      "title": "DVWR cluster live nodes & SWIM peers",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "expr": "sum(up{job=\"dvwr-node\"})",
+          "legendFormat": "Healthy DVWR nodes",
+          "refId": "A"
+        },
+        {
+          "expr": "tixflow_dvwr_node_known_peers{job=\"dvwr-node\"}",
+          "legendFormat": "Node {{node_id}} known peers",
+          "refId": "B"
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 32,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 10,
+      "title": "DVWR QPID root election & tree iteration",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "expr": "tixflow_dvwr_node_is_root{job=\"dvwr-node\"}",
+          "legendFormat": "IsRoot node {{node_id}}",
+          "refId": "A"
+        },
+        {
+          "expr": "max by (event_session_id) (tixflow_dvwr_node_tree_iteration{job=\"dvwr-node\"})",
+          "legendFormat": "Tree iteration",
+          "refId": "B"
+        }
+      ],
+      "gridPos": {
+        "x": 12,
+        "y": 32,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 11,
+      "title": "DVWR waiting queue & active passes",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "expr": "sum by (event_session_id) (tixflow_dvwr_node_local_waiting_tickets{job=\"dvwr-node\"})",
+          "legendFormat": "Total waiting tickets",
+          "refId": "A"
+        },
+        {
+          "expr": "sum by (event_session_id) (tixflow_dvwr_node_active_passes{job=\"dvwr-node\"})",
+          "legendFormat": "Total active passes",
+          "refId": "B"
+        },
+        {
+          "expr": "max by (event_session_id) (tixflow_dvwr_node_desired_user_count{job=\"dvwr-node\"})",
+          "legendFormat": "Desired user count (TAG)",
+          "refId": "C"
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 40,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 12,
+      "title": "DVWR TAG eviction rate & fast-path slots",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "expr": "max by (event_session_id) (tixflow_dvwr_node_eviction_rate_per_second{job=\"dvwr-node\"})",
+          "legendFormat": "Eviction rate (users/s)",
+          "refId": "A"
+        },
+        {
+          "expr": "sum by (event_session_id) (tixflow_dvwr_node_fast_path_slots_available{job=\"dvwr-node\"})",
+          "legendFormat": "Fast-path slots remaining",
+          "refId": "B"
+        },
+        {
+          "expr": "max(tixflow_dvwr_fast_path_slots{job=\"api\"})",
+          "legendFormat": "AI fast-path budget",
+          "refId": "C"
+        }
+      ],
+      "gridPos": {
+        "x": 12,
+        "y": 40,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 13,
+      "title": "DVWR AI traffic regulator (desired vs recommended)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "expr": "tixflow_dvwr_effective_desired_users{job=\"api\"}",
+          "legendFormat": "Effective desired users",
+          "refId": "A"
+        },
+        {
+          "expr": "tixflow_dvwr_recommended_desired_users{job=\"api\"}",
+          "legendFormat": "AI recommended desired users",
+          "refId": "B"
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 48,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 14,
+      "title": "DVWR AI traffic regime & fallbacks",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "expr": "max by (event_session_id) (tixflow_dvwr_node_traffic_regime{job=\"dvwr-node\"})",
+          "legendFormat": "Traffic regime (0=Low,1=Normal,2=Surge)",
+          "refId": "A"
+        },
+        {
+          "expr": "tixflow_dvwr_high_surge_sessions{job=\"api\"}",
+          "legendFormat": "HighSurge sessions",
+          "refId": "B"
+        },
+        {
+          "expr": "rate(tixflow_dvwr_ai_fallbacks_total{job=\"api\"}[5m])",
+          "legendFormat": "AI fallback rate",
+          "refId": "C"
+        }
+      ],
+      "gridPos": {
+        "x": 12,
+        "y": 48,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      }
     }
   ]
 }
